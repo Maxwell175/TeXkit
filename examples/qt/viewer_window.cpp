@@ -240,6 +240,7 @@ void ViewerWindow::onTypesetFinished() {
         appendConsole(QStringLiteral("run failed: %1").arg(QString::fromStdString(stats_.error)),
                       QColor(230, 110, 110));
     setWindowTitle(QStringLiteral("TeXkit viewer — %1").arg(out->name));
+    Q_EMIT typesetFinished();
 }
 
 void ViewerWindow::applyFonts() {

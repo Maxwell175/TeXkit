@@ -74,14 +74,16 @@ the engine's exact font files + native-glyph rendering.
 ```sh
 cmake -S . -B build && cmake --build build --target example_qt_canvas
 
-# it needs a TeXkit-built format (a .fmt must be built by the SAME engine that
-# loads it); patches/spikes/abi/render_real mints one, or use view.sh below.
+# Just open a document. The format defaults to `xelatex`; a .fmt must be built by
+# the SAME engine that loads it, so the viewer builds one on first use and caches
+# it (under the user cache dir). No --format needed; pass `--format none` for a
+# virgin -ini run.
+./build/examples/qt/example_qt_canvas samples/euler.tex
 QT_QPA_PLATFORM=offscreen ./build/examples/qt/example_qt_canvas \
-    --format xelatex --screenshot ui.png samples/euler.tex
+    --screenshot ui.png samples/euler.tex
 ```
 
-`sh patches/spikes/abi/view.sh samples/euler.tex` is a one-command shortcut that
-builds everything and mints the format. (The seam plumbing is engine-independent:
+(The seam plumbing is engine-independent:
 the input seam genuinely drives `BundleProvider` — you can watch a real network
 download — the font seam drives `FontResolver`, the canvas renders the engine's
 glyph indices through `QGlyphRun`.)

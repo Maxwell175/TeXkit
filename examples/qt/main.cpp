@@ -67,6 +67,12 @@ int main(int argc, char **argv) {
         else if (!a.startsWith("--"))                      texPath      = a;
     }
 
+    // A precompiled format is needed to typeset real documents; default to
+    // xelatex (built on demand and cached). Pass --format none for a virgin
+    // -ini run.
+    if (cfg.format.empty())                          cfg.format = "xelatex";
+    else if (cfg.format == "none" || cfg.format == "ini") cfg.format.clear();
+
     // Default the bundle to the document's own directory so its local \inputs
     // resolve, unless the user pointed at a real bundle.
     if (!texPath.isEmpty() && !bundleSet) {
@@ -128,12 +134,16 @@ int main(int argc, char **argv) {
     else                 win.reload();   // typesets the built-in sample
 
     // Offscreen full-window screenshot mode (for docs/CI): grab once the async
-    // typeset has settled, then quit.
+    // typeset actually finishes (it may include a one-time format build), then
+    // quit. A long timeout is the fallback in case nothing typesets.
     if (!shotPath.isEmpty()) {
-        QTimer::singleShot(3500, &win, [&win, shotPath] {
-            win.grab().save(shotPath);
-            QApplication::quit();
+        QObject::connect(&win, &ViewerWindow::typesetFinished, &win, [&win, shotPath] {
+            QTimer::singleShot(150, &win, [&win, shotPath] {   // let the paint flush
+                win.grab().save(shotPath);
+                QApplication::quit();
+            });
         });
+        QTimer::singleShot(60000, &win, [] { QApplication::quit(); });   // safety timeout
     }
     return app.exec();
 }

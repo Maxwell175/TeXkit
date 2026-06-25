@@ -27,6 +27,9 @@ public:
     void openPath(const QString &path);
     void reload();   // re-typeset the current document (or the built-in sample)
 
+Q_SIGNALS:
+    void typesetFinished();   // after each async typeset completes and renders
+
 protected:
     void closeEvent(QCloseEvent *e) override;   // wait out any in-flight run
 
