@@ -1,0 +1,8 @@
+*.o
+test_real_abi
+test_mem_io
+test_fmt
+test_teardown
+test_realdoc
+test_logwrite
+test_fonttd

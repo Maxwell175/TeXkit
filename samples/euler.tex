@@ -1,0 +1,45 @@
+% A short math sampler for the TeXkit renderer.
+% Compiled with XeLaTeX: fontspec + unicode-math make EVERYTHING native
+% OpenType, so the TeXkit draw seam receives real glyph indices (which it
+% renders via QPainter/QGlyphRun). Uses installed faces (DejaVu) so the host
+% resolves the same face the engine shaped with.
+\documentclass[11pt]{article}
+\usepackage{amsmath}
+\usepackage{fontspec}
+\usepackage{unicode-math}
+\setmainfont{DejaVu Serif}
+\setmathfont{DejaVu Math TeX Gyre}
+\pagestyle{empty}
+\begin{document}
+
+\begin{center}\Large\textbf{A Tour of Beautiful Identities}\end{center}
+
+\noindent Euler's identity ties together five fundamental constants:
+\[
+  e^{i\pi} + 1 = 0 .
+\]
+
+\noindent The Basel problem, solved by Euler in 1734, evaluates the sum of
+reciprocal squares:
+\[
+  \sum_{n=1}^{\infty} \frac{1}{n^2} = \frac{\pi^2}{6}.
+\]
+
+\noindent The Gaussian integral, with no elementary antiderivative, still has a
+closed form over the whole line:
+\[
+  \int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi}.
+\]
+
+\noindent A continued fraction for the golden ratio:
+\[
+  \varphi = 1 + \cfrac{1}{1 + \cfrac{1}{1 + \cfrac{1}{1 + \cdots}}}
+          = \frac{1 + \sqrt{5}}{2}.
+\]
+
+\noindent And a $2\times2$ matrix with its determinant:
+\[
+  \det\begin{pmatrix} a & b \\ c & d \end{pmatrix} = ad - bc .
+\]
+
+\end{document}

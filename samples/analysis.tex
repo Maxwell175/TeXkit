@@ -1,0 +1,45 @@
+% A theorem/proof page -- exercises aligned equations, cases, limits, fractions,
+% binomials and big operators. XeLaTeX + unicode-math.
+\documentclass[11pt]{article}
+\usepackage{amsmath, amsthm}
+\usepackage{fontspec}
+\usepackage{unicode-math}
+\setmainfont{DejaVu Serif}
+\setmathfont{DejaVu Math TeX Gyre}
+\pagestyle{empty}
+\newtheorem{theorem}{Theorem}
+\begin{document}
+
+\begin{center}\Large\textbf{A Few Classical Results}\end{center}
+
+\begin{theorem}[Binomial]
+For every nonnegative integer $n$,
+\[
+  (x + y)^n = \sum_{k=0}^{n} \binom{n}{k} x^{k} y^{\,n-k},
+  \qquad \binom{n}{k} = \frac{n!}{k!\,(n-k)!}.
+\]
+\end{theorem}
+
+\noindent The exponential as a limit and as a series:
+\[
+  e^{x} = \lim_{n\to\infty}\left(1 + \frac{x}{n}\right)^{\!n}
+        = \sum_{k=0}^{\infty} \frac{x^{k}}{k!}.
+\]
+
+\noindent A piecewise definition with the cases environment:
+\[
+  \operatorname{sgn}(x) =
+  \begin{cases}
+    +1, & x > 0, \\
+    \phantom{+}0, & x = 0, \\
+    -1, & x < 0.
+  \end{cases}
+\]
+
+\noindent The fundamental theorem of calculus, relating a derivative and an
+integral:
+\[
+  \frac{d}{dx}\int_{a}^{x} f(t)\,dt = f(x).
+\]
+
+\end{document}

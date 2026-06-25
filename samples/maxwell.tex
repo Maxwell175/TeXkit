@@ -1,0 +1,37 @@
+% Maxwell's equations + vector calculus -- exercises sums, fractions, nabla,
+% partial derivatives, integrals and Greek throughout. XeLaTeX + unicode-math.
+\documentclass[11pt]{article}
+\usepackage{amsmath}
+\usepackage{fontspec}
+\usepackage{unicode-math}
+\setmainfont{DejaVu Serif}
+\setmathfont{DejaVu Math TeX Gyre}
+\pagestyle{empty}
+\begin{document}
+
+\begin{center}\Large\textbf{Maxwell's Equations}\end{center}
+
+\noindent In differential form, the four equations of classical
+electromagnetism are
+\begin{align}
+  \nabla \cdot \mathbf{E} &= \frac{\rho}{\varepsilon_0}, &
+  \nabla \cdot \mathbf{B} &= 0, \\[2pt]
+  \nabla \times \mathbf{E} &= -\frac{\partial \mathbf{B}}{\partial t}, &
+  \nabla \times \mathbf{B} &= \mu_0 \mathbf{J}
+      + \mu_0\varepsilon_0 \frac{\partial \mathbf{E}}{\partial t}.
+\end{align}
+
+\noindent In vacuum they yield a wave equation propagating at the speed of light
+$c = 1/\sqrt{\mu_0 \varepsilon_0}$:
+\[
+  \nabla^2 \mathbf{E} = \frac{1}{c^2}\,\frac{\partial^2 \mathbf{E}}{\partial t^2}.
+\]
+
+\noindent The integral (Gauss) form of the first equation, over a closed
+surface $\partial V$ enclosing volume $V$:
+\[
+  \oint_{\partial V} \mathbf{E} \cdot d\mathbf{A}
+    = \frac{1}{\varepsilon_0} \int_V \rho \, dV .
+\]
+
+\end{document}

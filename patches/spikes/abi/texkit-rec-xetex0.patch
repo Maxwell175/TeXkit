@@ -1,0 +1,91 @@
+--- xetex0.c.tkbak	2026-06-23 22:12:41.970139188 -0400
++++ xetex0.c	2026-06-24 07:24:01.930027539 -0400
+@@ -2,6 +2,16 @@
+ #define EXTERN extern
+ #include "xetexd.h"
+ 
++/* TeXkit draw-seam hooks (texkit_rec_shim.c) -- bring-up: hand-inserted in the
++   generated engine; to be replaced by texkit-rec.ch.  Real-build only. */
++extern int  tkrec_begin_page(int page_index, int count0, int wsp, int hsp);
++extern int  tkrec_end_page  (int page_index, int count0, int wsp, int hsp);
++extern int  tkrec_emit_glyph(int font_id, int at_size, unsigned glyph_id,
++                             int x, int y, int w, int h, int d);
++extern void tkrec_declare_font(int font_id);
++extern void tkrec_emit_native(int node, int x_origin, int y_origin);
++extern void tkrec_emit_rule(int x, int y_bottom, int w, int h);
++
+ void 
+ println ( void ) 
+ {
+@@ -18476,6 +18486,7 @@
+ 	{
+ 	  dvifontdef ( xetex_tls_ctx->s_f ) ;
+ 	  xetex_tls_ctx->s_fontused [xetex_tls_ctx->s_f ]= true ;
++  (void) tkrec_declare_font ( xetex_tls_ctx->s_f ) ;
+ 	} 
+ 	if ( xetex_tls_ctx->s_f <= 64 ) 
+ 	{
+@@ -18549,6 +18560,7 @@
+ 	      if ( xetex_tls_ctx->s_dviptr == xetex_tls_ctx->s_dvilimit ) 
+ 	      dviswap () ;
+ 	    } 
++    (void) tkrec_emit_glyph ( xetex_tls_ctx->s_f , xetex_tls_ctx->s_fontsize [xetex_tls_ctx->s_f ] , xetex_tls_ctx->s_c , xetex_tls_ctx->s_curh , xetex_tls_ctx->s_curv , xetex_tls_ctx->s_fontinfo [xetex_tls_ctx->s_widthbase [xetex_tls_ctx->s_f ]+ xetex_tls_ctx->s_fontinfo [xetex_tls_ctx->s_charbase [xetex_tls_ctx->s_f ]+ xetex_tls_ctx->s_c ].qqqq .b0 ].cint , 0 , 0 ) ;
+ 	    xetex_tls_ctx->s_curh = xetex_tls_ctx->s_curh + 
+ 	    xetex_tls_ctx->s_fontinfo [xetex_tls_ctx->s_widthbase [
+ 	    xetex_tls_ctx->s_f ]+ xetex_tls_ctx->s_fontinfo [
+@@ -18823,6 +18835,7 @@
+ 	      {
+ 		dvifontdef ( xetex_tls_ctx->s_f ) ;
+ 		xetex_tls_ctx->s_fontused [xetex_tls_ctx->s_f ]= true ;
++      (void) tkrec_declare_font ( xetex_tls_ctx->s_f ) ;
+ 	      } 
+ 	      if ( xetex_tls_ctx->s_f <= 64 ) 
+ 	      {
+@@ -18873,6 +18886,7 @@
+ 	      } 
+ 	      xetex_tls_ctx->s_dvif = xetex_tls_ctx->s_f ;
+ 	    } 
++	    tkrec_emit_native ( p , xetex_tls_ctx->s_curh , xetex_tls_ctx->s_curv ) ;
+ 	    if ( mem [p ].hh.b1 == 42 ) 
+ 	    {
+ 	      {
+@@ -19243,6 +19257,7 @@
+ 	movement ( xetex_tls_ctx->s_curv - xetex_tls_ctx->s_dviv , 157 ) ;
+ 	xetex_tls_ctx->s_dviv = xetex_tls_ctx->s_curv ;
+       } 
++	tkrec_emit_rule ( xetex_tls_ctx->s_curh , xetex_tls_ctx->s_curv , xetex_tls_ctx->s_rulewd , xetex_tls_ctx->s_ruleht ) ;
+       {
+ 	xetex_tls_ctx->s_dvibuf [xetex_tls_ctx->s_dviptr ]= 132 ;
+ 	incr ( xetex_tls_ctx->s_dviptr ) ;
+@@ -19506,6 +19521,7 @@
+ 		} 
+ 		xetex_tls_ctx->s_dvif = xetex_tls_ctx->s_f ;
+ 	      } 
++	      tkrec_emit_native ( p , xetex_tls_ctx->s_curh , xetex_tls_ctx->s_curv ) ;
+ 	      {
+ 		xetex_tls_ctx->s_dvibuf [xetex_tls_ctx->s_dviptr ]= 253 ;
+ 		incr ( xetex_tls_ctx->s_dviptr ) ;
+@@ -19700,6 +19716,7 @@
+ 	  movement ( xetex_tls_ctx->s_curv - xetex_tls_ctx->s_dviv , 157 ) ;
+ 	  xetex_tls_ctx->s_dviv = xetex_tls_ctx->s_curv ;
+ 	} 
++	tkrec_emit_rule ( xetex_tls_ctx->s_curh , xetex_tls_ctx->s_curv , xetex_tls_ctx->s_rulewd , xetex_tls_ctx->s_ruleht ) ;
+ 	{
+ 	  xetex_tls_ctx->s_dvibuf [xetex_tls_ctx->s_dviptr ]= 137 ;
+ 	  incr ( xetex_tls_ctx->s_dviptr ) ;
+@@ -19960,6 +19977,7 @@
+     xetex_tls_ctx->s_poolptr = xetex_tls_ctx->s_strstart [( 
+     xetex_tls_ctx->s_strptr ) - 65536L ];
+     xetex_tls_ctx->s_curv = mem [p + 3 ].cint + eqtb [9006739L ].cint ;
++    (void) tkrec_begin_page ( xetex_tls_ctx->s_totalpages , eqtb [7892352L ].cint , xetex_tls_ctx->s_curpagewidth , xetex_tls_ctx->s_curpageheight ) ;
+     xetex_tls_ctx->s_tempptr = p ;
+     if ( mem [p ].hh.b0 == 1 ) 
+     vlistout () ;
+@@ -19970,6 +19988,7 @@
+       if ( xetex_tls_ctx->s_dviptr == xetex_tls_ctx->s_dvilimit ) 
+       dviswap () ;
+     } 
++    (void) tkrec_end_page ( xetex_tls_ctx->s_totalpages , eqtb [7892352L ].cint , xetex_tls_ctx->s_curpagewidth , xetex_tls_ctx->s_curpageheight ) ;
+     incr ( xetex_tls_ctx->s_totalpages ) ;
+     xetex_tls_ctx->s_curs = -1 ;
+     if ( ! xetex_tls_ctx->s_nopdfoutput ) 

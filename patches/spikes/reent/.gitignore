@@ -1,0 +1,4 @@
+*.o
+reent_spike
+libkpathsea_tk.a
+kpseobj/
