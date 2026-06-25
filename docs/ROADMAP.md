@@ -267,15 +267,18 @@ in-memory input resolver satisfies a source doc with zero filesystem — against
   rules, zero divergences, zero frame offset.** The corpus was generated + diagnosed by a multi-agent
   workflow; every divergence it could surface was caught (the harness initially flagged a TFM-metric gap in
   its own parser, since fixed). This is the systematic, data-level proof that *"our render duplicates source."*
-- ✅ **Promoted into the main CMake** as `-DTEXKIT_ENGINE_REAL=ON` (`cmake/TeXkitEngineReal.cmake`): an
-  additive `texkit-core-real` (same Layer-3 sources + `texkit_rec_shim`, `-DTEXKIT_ENGINE_REAL`) links the
-  vendored engine via an INTERFACE target (`--start-group` for the circular static deps, `-no-pie`), and
-  `example_qt_canvas` links it (`-DTEXKIT_VIEWER_REAL`) when the option is on — so the **stock sample
-  binary typesets real documents** (verified: `build-real/examples/qt/example_qt_canvas --format xelatex
-  samples/euler.tex`). The dependency-free stub `texkit-core` is untouched (all 9 tests still pass with the
-  option OFF). The de-globalized "reent" engine objects rebuild on demand from the spike script.
-- ⛔ Remaining: box/list debug outlines, tag plumbing; run `texkit-rec.ch` (now ~6 hook sites) through the
-  web2c regen to bake the hooks in (currently a self-healing generated-C patch).
+- ✅ **ENGINE-ONLY core, reproducible build, submodule deps.** The inert stub is GONE: `texkit-core` IS the
+  real de-globalized engine (`cmake/TeXkitEngineReal.cmake` links the vendored engine via an INTERFACE
+  target — `--start-group` for the circular static deps, `-no-pie`, C++17 + libm/libstdc++), and
+  `example_qt_canvas` always renders real documents. The engine is built from the
+  `third_party/texlive-source` **git submodule** (pristine upstream, patches applied at build time) by
+  `scripts/build-engine.sh` (configure + `make -k` + vendored kpathsea), invoked by CMake on demand. Verified:
+  9/9 CTests against the real engine, euler renders through the main-CMake viewer, and a from-scratch engine
+  build reproduces `libxetex.a`. Fixed a real per-run leak (`texkit_run` now frees the memory image each run:
+  200 reruns 21 GB → 154 MB). Repo's initial commit established (the engine source is a submodule, not vendored).
+- ⛔ Remaining: box/list debug outlines, tag plumbing; run `texkit-rec.ch` (~6 hook sites) through the web2c
+  regen to bake the hooks into the codegen (currently a self-healing generated-C patch, re-applied by the
+  reent step).
 
 ## Phase 5 — Custom primitives (`texkit-prim.ch`)  ✅ (registry + in-handler API) / ⛔ (primitives)
 - ✅ Command registry on `texkit_engine` + the in-handler API (`texkit_cmd_set_tag`/`get_tag`/

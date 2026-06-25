@@ -37,11 +37,14 @@ set_target_properties(texkit-core PROPERTIES
   C_STANDARD 11
   C_EXTENSIONS ON)
 
-# NOT texkit_harden()'d: the engine headers don't pass -Wconversion/-Wshadow/
-# -Werror, and sanitizers can't compose with the prebuilt, uninstrumented engine.
+# NOT fully texkit_harden()'d (the engine headers don't pass -Wconversion/-Wshadow/
+# -Werror), but DO apply sanitizers so an ASan/UBSan/TSan build instruments our
+# engine glue (the leak-fix free path, the bridge, the shim) -- the prebuilt
+# engine stays uninstrumented but its malloc/free are interposed for leak checks.
 if(NOT MSVC)
   target_compile_options(texkit-core PRIVATE -Wall)
 endif()
+texkit_apply_sanitizers(texkit-core)
 
 # Threads (C11 _Thread_local + <stdatomic.h>) + the vendored engine link line.
 target_link_libraries(texkit-core PUBLIC Threads::Threads texkit::engine-real)

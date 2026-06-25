@@ -38,17 +38,25 @@ set(_engine_built
   "${_eng}/lib/lib.a" "${_eng}/libmd5.a"
   "${_eng}/xetex-xetex-pool.o" "${_eng}/synctexdir/xetex-synctex.o"
   "${_buildtl}/libs/teckit/libTECkit.a" "${_buildtl}/libs/pplib/libpplib.a")
-# NO DEPENDS: build only if the artifacts are ABSENT (a clean checkout). Never
-# re-make an existing build-tl/ -- a re-make would regenerate the non-xetex
-# engines whose de-globalized C does not compile, and the engine is a vendored
-# input, not something CMake should rebuild on source edits. (To force a rebuild,
-# remove build-tl/ or run scripts/build-engine.sh by hand.)
-add_custom_command(
-  OUTPUT ${_engine_built}
-  COMMAND sh "${CMAKE_SOURCE_DIR}/scripts/build-engine.sh"
-  COMMENT "Building the vendored XeTeX engine (scripts/build-engine.sh; ~10 min on a clean checkout)"
-  USES_TERMINAL VERBATIM)
-add_custom_target(texkit-engine DEPENDS ${_engine_built})
+# The engine is a vendored INPUT, built once and never rebuilt by CMake on source
+# edits (a re-make regenerates the non-xetex engines whose de-globalized C won't
+# compile, and make deletes libxetex.a on failure). So decide at CONFIGURE time:
+# if libxetex.a already exists it is prebuilt -> texkit-engine is an empty marker
+# (a fresh build dir does NOT re-trigger a build). Only a clean checkout (no
+# libxetex.a) wires the build step. (Force a rebuild by removing build-tl/ or
+# running scripts/build-engine.sh by hand.)
+if(EXISTS "${_eng}/libxetex.a")
+  add_custom_target(texkit-engine)   # prebuilt; nothing to do
+  message(STATUS "TeXkit: engine prebuilt at ${_eng}/libxetex.a (no build step)")
+else()
+  add_custom_command(
+    OUTPUT ${_engine_built}
+    COMMAND sh "${CMAKE_SOURCE_DIR}/scripts/build-engine.sh"
+    COMMENT "Building the vendored XeTeX engine (scripts/build-engine.sh; ~10 min on a clean checkout)"
+    USES_TERMINAL VERBATIM)
+  add_custom_target(texkit-engine DEPENDS ${_engine_built})
+  message(STATUS "TeXkit: engine not built; scripts/build-engine.sh will run on first build")
+endif()
 
 # --- The de-globalized + hooked engine objects (rebuilt on demand). -----------
 # These bake in the shipout hooks (texkit-rec) and the thread-local kpathsea, so
