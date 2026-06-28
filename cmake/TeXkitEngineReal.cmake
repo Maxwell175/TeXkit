@@ -95,20 +95,17 @@ set(_eng_objs
 # (All of _reent_objs and _eng_objs are produced on demand by texkit-engine /
 # texkit-engine-objects above, so they need not exist at configure time.)
 
-# --- System libraries the engine pulls in. ------------------------------------
-set(_sys_needed harfbuzz harfbuzz-subset graphite2 icui18n icuuc icudata
-                freetype png16 fontconfig z)
-set(_sys_libs "")
-foreach(_l IN LISTS _sys_needed)
-  find_library(TEXKIT_SYSLIB_${_l} ${_l})
-  if(NOT TEXKIT_SYSLIB_${_l})
-    message(FATAL_ERROR "TEXKIT_ENGINE_REAL: required system library '${_l}' not found")
-  endif()
-  list(APPEND _sys_libs "${TEXKIT_SYSLIB_${_l}}")
-endforeach()
+# --- System libraries the engine pulls in (via pkg-config; cross-platform). ---
+# pkg-config resolves the right -I/-L/-l for each platform, including keg-only
+# Homebrew packages (e.g. icu4c) when PKG_CONFIG_PATH points at them. icudata is
+# pulled transitively through libicuuc's shared-library dependency.
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(TK_SYS REQUIRED
+  harfbuzz harfbuzz-subset graphite2 freetype2 libpng fontconfig icu-uc icu-i18n zlib)
 
 # --- Engine header include set (for compiling the real core). -----------------
-# Mirrors patches/spikes/abi/build.sh COREINC; marked SYSTEM by the consumer.
+# Mirrors patches/spikes/reent/build.sh: the engine's own headers + the system
+# library headers resolved by pkg-config.
 set(TEXKIT_ENGINE_INCLUDES
   "${_eng}"
   "${TEXKIT_TL_SRC_DIR}"
@@ -119,26 +116,40 @@ set(TEXKIT_ENGINE_INCLUDES
   "${TEXKIT_TL_SRC_DIR}/libmd5"
   "${CMAKE_SOURCE_DIR}/build-tl/libs/teckit/include"
   "${CMAKE_SOURCE_DIR}/build-tl/libs/pplib/include"
-  "/usr/include/freetype2" "/usr/include/harfbuzz" "/usr/include/libpng16"
-  "/usr/include/glib-2.0" "/usr/lib/glib-2.0/include"
+  ${TK_SYS_INCLUDE_DIRS}
   CACHE INTERNAL "Engine header dirs for compiling texkit-core")
 
-# --- The link target. ---------------------------------------------------------
-# --start-group around objects + archives + system libs resolves the circular
-# static dependencies (libxetex <-> kpathsea <-> lib <-> md5) without hand-tuned
-# ordering and makes CMake's link-item de-duplication harmless. -no-pie because
-# the engine objects are non-PIC.
+# --- The link target (for in-tree executables: tests/examples). ---------------
 add_library(texkit-engine-real INTERFACE)
 add_dependencies(texkit-engine-real texkit-engine-objects)
-target_link_libraries(texkit-engine-real INTERFACE
-  "-Wl,--start-group"
-  ${_reent_objs}
-  ${_eng_objs}
-  ${_sys_libs}
-  m                       # engine math; inside the group (static libs reference it)
-  "-Wl,--end-group"
-  stdc++)                 # the engine has C++ objects (font mgr, layout); C exes need it
-target_link_options(texkit-engine-real INTERFACE -no-pie)
+if(APPLE)
+  # ld64 resolves the circular static archives itself (no --start-group); arm64
+  # code is always PIC, so -no-pie is neither needed nor accepted. The CoreText
+  # font manager needs the Apple frameworks + Objective-C runtime; the engine's
+  # C++ objects need libc++. The de-globalized openclose.o keeps weak references
+  # to nameoffile/namelength (overridden at runtime by XeTeX_ext.o's strong TLS
+  # accessors); -U lets them stay undefined, matching GNU ld's weak semantics.
+  target_link_libraries(texkit-engine-real INTERFACE
+    ${_reent_objs} ${_eng_objs}
+    ${TK_SYS_LDFLAGS}
+    "-lc++"
+    "-framework ApplicationServices" "-framework Cocoa")
+  target_link_options(texkit-engine-real INTERFACE
+    "-Wl,-U,_nameoffile" "-Wl,-U,_namelength")
+else()
+  # --start-group resolves the circular static deps (libxetex <-> kpathsea <->
+  # lib <-> md5); -no-pie because the engine objects are non-PIC; stdc++ for the
+  # engine's C++ objects (font mgr, layout).
+  target_link_libraries(texkit-engine-real INTERFACE
+    "-Wl,--start-group"
+    ${_reent_objs}
+    ${_eng_objs}
+    ${TK_SYS_LDFLAGS}
+    m                     # engine math; inside the group (static libs reference it)
+    "-Wl,--end-group"
+    stdc++)
+  target_link_options(texkit-engine-real INTERFACE -no-pie)
+endif()
 add_library(texkit::engine-real ALIAS texkit-engine-real)
 
 message(STATUS "TeXkit: real engine wired from ${_eng} (built on demand by scripts/build-engine.sh)")

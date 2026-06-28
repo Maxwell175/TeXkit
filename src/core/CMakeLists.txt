@@ -30,10 +30,16 @@ target_include_directories(texkit-core SYSTEM PRIVATE ${TEXKIT_ENGINE_INCLUDES})
 target_compile_definitions(texkit-core
   PRIVATE TEXKIT_BUILD TEXKIT_ENGINE_REAL HAVE_CONFIG_H WITH_GZFILEOP __SyncTeX__
   PUBLIC  TEXKIT_STATIC)        # static consumers see undecorated ABI symbols
+# On macOS the engine is built with -DXETEX_MAC (CoreText font manager); the core
+# glue includes xetexd.h -> XeTeXFontMgr.h, which must match that ABI selection.
+if(APPLE)
+  target_compile_definitions(texkit-core PRIVATE XETEX_MAC)
+endif()
 
-# Non-PIC (engine objects are non-PIC). The engine headers need GNU C extensions.
+# The engine headers need GNU C extensions. On Linux the engine objects are
+# non-PIC so the core is built non-PIC too; on macOS (arm64) all code is PIC.
 set_target_properties(texkit-core PROPERTIES
-  POSITION_INDEPENDENT_CODE OFF
+  POSITION_INDEPENDENT_CODE $<IF:$<BOOL:${APPLE}>,ON,OFF>
   C_STANDARD 11
   C_EXTENSIONS ON)
 

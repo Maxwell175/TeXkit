@@ -71,7 +71,9 @@ if(_texkit_san_flags)
         list(APPEND _texkit_san_link_flags -static-libubsan)
       endif()
     endif()
-  elseif(CMAKE_C_COMPILER_ID MATCHES "Clang")
+  elseif(CMAKE_C_COMPILER_ID MATCHES "Clang" AND NOT APPLE)
+    # Apple clang ships only the dynamic sanitizer runtime (libclang_rt.*_dynamic
+    # .dylib), linked automatically by -fsanitize=*; -static-libsan is unsupported.
     list(APPEND _texkit_san_link_flags -static-libsan)
   endif()
 endif()

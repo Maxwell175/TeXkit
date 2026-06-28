@@ -156,7 +156,7 @@ index 1b843334..e6726ac8 100644
         absolute.  This is because .aux and other such files will get
         written to the output directory, and we have to be able to read
 diff --git a/texk/web2c/lib/texmfmp.c b/texk/web2c/lib/texmfmp.c
-index d7d4d254..173a3929 100644
+index d7d4d254..407dac41 100644
 --- a/texk/web2c/lib/texmfmp.c
 +++ b/texk/web2c/lib/texmfmp.c
 @@ -306,25 +306,25 @@ mk_shellcmdlist (char *v)
@@ -216,7 +216,7 @@ index d7d4d254..173a3929 100644
      allow = 1;
    else
  #if IS_pTeX && !defined(WIN32)
-@@ -729,29 +729,52 @@ runpopen (char *cmd, const char *mode)
+@@ -729,29 +729,61 @@ runpopen (char *cmd, const char *mode)
  #include "xetexdir/XeTeX_ext.h"
  #endif
  
@@ -258,14 +258,26 @@ index d7d4d254..173a3929 100644
  
  /* The C version of the jobname, if given. */
 -static const_string c_job_name;
-+static TK_TL const_string c_job_name;
- 
+-
 -/* The filename for dynamic character translation, or NULL.  */
-+/* The filename for dynamic character translation, or NULL.  (Not made
-+   per-thread: declared extern non-TLS in texmfmp.h and only touched when
-+   -translate-file is given, which a per-instance host would route itself.) */
- string translate_filename;
- string default_translate_filename;
+-string translate_filename;
+-string default_translate_filename;
++static TK_TL const_string c_job_name;
++
++/* TeXkit: getopt's `optind' is a process-global libc variable that maininit
++ * resets/advances under the serialized maininit lock, but topenin() reads it
++ * from the CONCURRENT mainbody to copy the command-line file args -- a race.
++ * Snapshot it per-thread at the end of maininit and have topenin read that. */
++static TK_TL int tk_topenin_optind = 0;
++
++/* The filename for dynamic character translation, or NULL. TeXkit: MUST be
++   per-thread. maininit always writes translate_filename (= default, even when
++   no -translate-file is given), and openlogfile/openinput read it from the
++   CONCURRENT mainbody on another thread -- a data race that intermittently
++   corrupts a fresh run into a fatal. TK_TL (matched by the TLS extern in
++   texmfmp.h) gives each engine its own. */
++TK_TL string translate_filename;
++TK_TL string default_translate_filename;
  
  #if defined(TeX)
  /* Needed for --src-specials option. */
@@ -278,7 +290,7 @@ index d7d4d254..173a3929 100644
  static void parse_src_specials_option (const_string);
  #endif
  
-@@ -801,7 +824,7 @@ maininit (int ac, string *av)
+@@ -801,7 +833,7 @@ maininit (int ac, string *av)
    argv = av;
  
    /* Must be initialized before options are parsed.  */
@@ -287,7 +299,7 @@ index d7d4d254..173a3929 100644
  
    /* Have things to record as we go along.  */
    kpse_record_input = recorder_record_input;
-@@ -815,7 +838,7 @@ maininit (int ac, string *av)
+@@ -815,7 +847,7 @@ maininit (int ac, string *av)
       command line option provided; otherwise, no such option was given
       by the user.  */
  # define SYNCTEX_NO_OPTION INT_MAX
@@ -296,7 +308,7 @@ index d7d4d254..173a3929 100644
  #endif
  
  #if IS_pTeX
-@@ -884,7 +907,7 @@ maininit (int ac, string *av)
+@@ -884,7 +916,7 @@ maininit (int ac, string *av)
  
    /* If -progname was not specified, default to the dump name.  */
    if (!user_progname)
@@ -305,7 +317,7 @@ index d7d4d254..173a3929 100644
    
    /* Do this early so we can inspect kpse_invocation_name and
       kpse_program_name below, and because we have to do this before
-@@ -969,21 +992,21 @@ maininit (int ac, string *av)
+@@ -969,21 +1001,21 @@ maininit (int ac, string *av)
  
    /* Second chance to activate file:line:error style messages, this
       time from texmf.cnf. */
@@ -336,7 +348,7 @@ index d7d4d254..173a3929 100644
      parse_first_line (main_input_file);
    }
    /* Check whether there still is no translate_filename known.  If so,
-@@ -995,21 +1018,21 @@ maininit (int ac, string *av)
+@@ -995,21 +1027,21 @@ maininit (int ac, string *av)
       know any more, it's been so long since anyone truly preloaded.  We
       still use the word "preloaded" in the messages, though (via the
       original .web sources), at Knuth's request.  */
@@ -362,7 +374,7 @@ index d7d4d254..173a3929 100644
  #endif /* !Aleph */
  #endif /* TeX */
      }
-@@ -1021,26 +1044,26 @@ maininit (int ac, string *av)
+@@ -1021,26 +1053,26 @@ maininit (int ac, string *av)
          string new_arg;
          is_terminalUTF8(); /* To call get_terminal_enc(). return value is not used */
          new_arg = ptenc_from_utf8_string_to_internal_enc(argv[1]);
@@ -395,7 +407,7 @@ index d7d4d254..173a3929 100644
        fprintf(stderr, "-mltex only works with -ini\n");
      }
  #if !defined(XeTeX) && !IS_pTeX
-@@ -1050,7 +1073,7 @@ maininit (int ac, string *av)
+@@ -1050,7 +1082,7 @@ maininit (int ac, string *av)
  #endif
  #endif
  #if IS_eTeX
@@ -404,7 +416,7 @@ index d7d4d254..173a3929 100644
        fprintf(stderr, "-etex only works with -ini\n");
      }
  #endif
-@@ -1059,29 +1082,29 @@ maininit (int ac, string *av)
+@@ -1059,29 +1091,29 @@ maininit (int ac, string *av)
    
    /* If we've set up the fmt/base default in any of the various ways
       above, also set its length.  */
@@ -442,7 +454,7 @@ index d7d4d254..173a3929 100644
      }
  #endif
      DUMP_VAR = concat (" ", with_ext); /* adjust array for Pascal */
-@@ -1121,8 +1144,8 @@ maininit (int ac, string *av)
+@@ -1121,10 +1153,14 @@ maininit (int ac, string *av)
  
    init_shell_escape ();
  
@@ -452,8 +464,14 @@ index d7d4d254..173a3929 100644
 +    TKG(outputcomment) = kpse_var_value ("output_comment");
    }
  #endif /* TeX */
++  /* TeXkit: snapshot the post-parse optind under the maininit lock so the
++     concurrent topenin() reads a stable per-thread value, not the shared libc
++     global another instance may be resetting. */
++  tk_topenin_optind = optind;
  }
-@@ -1211,22 +1234,24 @@ topenin (void)
+ 
+ #if defined(_MSC_VER) && _MSC_VER > 1600
+@@ -1211,23 +1247,25 @@ topenin (void)
    int i;
  
  #ifdef XeTeX
@@ -483,13 +501,16 @@ index d7d4d254..173a3929 100644
 -  buffer[first] = 0; /* In case there are no arguments.  */
 +  TKG(buffer)[TKG(first)] = 0; /* In case there are no arguments.  */
  
-   if (optind < argc) { /* We have command line arguments.  */
+-  if (optind < argc) { /* We have command line arguments.  */
 -    int k = first;
+-    for (i = optind; i < argc; i++) {
++  if (tk_topenin_optind < argc) { /* We have command line arguments.  */
 +    int k = TKG(first);
-     for (i = optind; i < argc; i++) {
++    for (i = tk_topenin_optind; i < argc; i++) {  /* TeXkit: per-thread snapshot */
  #ifdef XeTeX
        unsigned char *ptr = (unsigned char *)&(argv[i][0]);
-@@ -1243,24 +1268,24 @@ topenin (void)
+       /* need to interpret UTF8 from the command line */
+@@ -1243,24 +1281,24 @@ topenin (void)
            case 0: ;
          };
          rval -= offsetsFromUTF8[extraBytes];
@@ -519,7 +540,7 @@ index d7d4d254..173a3929 100644
      ;
  
    /* Make `last' be one past the last non-space character in `buffer',
-@@ -1271,15 +1296,15 @@ topenin (void)
+@@ -1271,15 +1309,15 @@ topenin (void)
       whitespace, the simplicity of removing all trailing line terminators
       seems more in keeping with actual command line processing.  */
  #define IS_SPC_OR_EOL(c) ((c) == ' ' || (c) == '\r' || (c) == '\n')
@@ -539,7 +560,7 @@ index d7d4d254..173a3929 100644
  #endif
  }
  
-@@ -1504,14 +1529,14 @@ ipcpage (int is_eof)
+@@ -1504,14 +1542,14 @@ ipcpage (int is_eof)
      
      ipc_open_out ();
  #if !defined(Aleph)
@@ -556,7 +577,7 @@ index d7d4d254..173a3929 100644
  #else
      {
      unsigned i;
-@@ -1787,8 +1812,16 @@ get_input_file_name (void)
+@@ -1787,8 +1825,16 @@ get_input_file_name (void)
     option table in a variable `long_options'.  */
  #define ARGUMENT_IS(a) STREQ (long_options[option_index].name, a)
  
@@ -575,7 +596,7 @@ index d7d4d254..173a3929 100644
    = { { DUMP_OPTION,                 1, 0, 0 },
  #ifdef TeX
        /* Obsolete -- for backward compatibility only. */
-@@ -1796,38 +1829,38 @@ static struct option long_options[]
+@@ -1796,38 +1842,38 @@ static struct option long_options[]
  #endif
        { "cnf-line",                  1, 0, 0 },
        { "help",                      0, 0, 0 },
@@ -625,7 +646,7 @@ index d7d4d254..173a3929 100644
        { "src-specials",              2, 0, 0 },
  #if defined(__SyncTeX__)
        /* Synchronization: just like "interaction" above */
-@@ -1835,22 +1868,22 @@ static struct option long_options[]
+@@ -1835,22 +1881,22 @@ static struct option long_options[]
  #endif
  #endif /* TeX */
  #if defined (TeX) || defined (MF)
@@ -656,7 +677,7 @@ index d7d4d254..173a3929 100644
        { "output-driver",             1, 0, 0 },
        { "papersize",                 1, 0, 0 },
  #endif /* XeTeX */
-@@ -1865,12 +1898,6 @@ static struct option long_options[]
+@@ -1865,12 +1911,6 @@ static struct option long_options[]
  #endif /* IS_pTeX */
        { 0, 0, 0, 0 } };
  
@@ -669,7 +690,7 @@ index d7d4d254..173a3929 100644
    for (;;) {
      g = getopt_long_only (argc, argv, "+", long_options, &option_index);
  
-@@ -1915,14 +1942,14 @@ parse_options (int argc, string *argv)
+@@ -1915,14 +1955,14 @@ parse_options (int argc, string *argv)
  #endif
  
      } else if (ARGUMENT_IS (DUMP_OPTION)) {
@@ -688,7 +709,7 @@ index d7d4d254..173a3929 100644
  #endif
  
      } else if (ARGUMENT_IS ("output-directory")) {
-@@ -1932,13 +1959,13 @@ parse_options (int argc, string *argv)
+@@ -1932,13 +1972,13 @@ parse_options (int argc, string *argv)
      } else if (ARGUMENT_IS ("output-comment")) {
        unsigned len = strlen (optarg);
        if (len < 256) {
@@ -706,7 +727,7 @@ index d7d4d254..173a3929 100644
        }
  
  #ifdef IPC
-@@ -1965,17 +1992,17 @@ parse_options (int argc, string *argv)
+@@ -1965,17 +2005,17 @@ parse_options (int argc, string *argv)
  #endif /* IPC */
  
      } else if (ARGUMENT_IS ("shell-restricted")) {
@@ -729,7 +750,7 @@ index d7d4d254..173a3929 100644
         } else {
            parse_src_specials_option(optarg);
         }
-@@ -2010,13 +2037,13 @@ parse_options (int argc, string *argv)
+@@ -2010,13 +2050,13 @@ parse_options (int argc, string *argv)
      } else if (ARGUMENT_IS ("interaction")) {
          /* These numbers match @d's in *.ch */
        if (STREQ (optarg, "batchmode")) {
@@ -747,7 +768,7 @@ index d7d4d254..173a3929 100644
        } else {
          WARNING1 ("Ignoring unknown argument `%s' to --interaction", optarg);
        }
-@@ -2037,7 +2064,7 @@ parse_options (int argc, string *argv)
+@@ -2037,7 +2077,7 @@ parse_options (int argc, string *argv)
  #if defined(__SyncTeX__)
      } else if (ARGUMENT_IS ("synctex")) {
  		/* Synchronize TeXnology: catching the command line option as a long  */
@@ -756,7 +777,7 @@ index d7d4d254..173a3929 100644
  #endif
  
      } else if (ARGUMENT_IS ("version")) {
-@@ -2072,48 +2099,48 @@ parse_src_specials_option (const_string opt_list)
+@@ -2072,48 +2112,48 @@ parse_src_specials_option (const_string opt_list)
  {
    char * toklist = xstrdup(opt_list);
    char * tok;
@@ -822,7 +843,7 @@ index d7d4d254..173a3929 100644
    srcspecialsoption = true;
  }
  #endif
-@@ -2157,16 +2184,16 @@ parse_first_line (const_string filename)
+@@ -2157,16 +2197,16 @@ parse_first_line (const_string filename)
        /* Look at what we've got.  Very crude! */
        if (*parse && **parse != '-') {
          /* A format name */
@@ -843,7 +864,7 @@ index d7d4d254..173a3929 100644
            }
            free (f_name);
          }
-@@ -2223,11 +2250,11 @@ open_in_or_pipe (FILE **f_ptr, int filefmt, const_string fopen_mode)
+@@ -2223,11 +2263,11 @@ open_in_or_pipe (FILE **f_ptr, int filefmt, const_string fopen_mode)
         skip past the pipe symbol in the file name. filename
         quoting is assumed to happen elsewhere (it does :-)) */
  
@@ -858,7 +879,7 @@ index d7d4d254..173a3929 100644
        if (fullnameoffile)
          free(fullnameoffile);
        fullnameoffile = xstrdup(fname);
-@@ -2263,7 +2290,7 @@ u_open_in_or_pipe(unicodefile* f, integer filefmt, const_string fopen_mode, inte
+@@ -2263,7 +2303,7 @@ u_open_in_or_pipe(unicodefile* f, integer filefmt, const_string fopen_mode, inte
         skip past the pipe symbol in the file name. filename
         quoting is assumed to happen elsewhere (it does :-)) */
  
@@ -867,7 +888,7 @@ index d7d4d254..173a3929 100644
        /* the user requested a pipe */
        *f = malloc(sizeof(UFILE));
        (*f)->encodingMode = (mode == AUTO) ? UTF8 : mode;
-@@ -2271,8 +2298,8 @@ u_open_in_or_pipe(unicodefile* f, integer filefmt, const_string fopen_mode, inte
+@@ -2271,8 +2311,8 @@ u_open_in_or_pipe(unicodefile* f, integer filefmt, const_string fopen_mode, inte
        (*f)->savedChar = -1;
        (*f)->skipNextLF = 0;
        (*f)->f = NULL;
@@ -878,7 +899,7 @@ index d7d4d254..173a3929 100644
        if (fullnameoffile)
          free(fullnameoffile);
        fullnameoffile = xstrdup(fname);
-@@ -2310,10 +2337,10 @@ open_out_or_pipe (FILE **f_ptr, const_string fopen_mode)
+@@ -2310,10 +2350,10 @@ open_out_or_pipe (FILE **f_ptr, const_string fopen_mode)
         is a bare word.  Some small string trickery is needed to make
         sure the correct number of bytes is free()-d afterwards */
  	
@@ -892,7 +913,7 @@ index d7d4d254..173a3929 100644
        if (strchr (fname,' ')==NULL && strchr(fname,'>')==NULL) {
          /* mp and mf currently do not use this code, but it 
             is better to be prepared */
-@@ -2340,6 +2367,23 @@ open_out_or_pipe (FILE **f_ptr, const_string fopen_mode)
+@@ -2340,6 +2380,23 @@ open_out_or_pipe (FILE **f_ptr, const_string fopen_mode)
        return *f_ptr != NULL;
      }
  
@@ -916,7 +937,7 @@ index d7d4d254..173a3929 100644
      return open_output(f_ptr,fopen_mode);
  }
  
-@@ -2349,7 +2393,20 @@ close_file_or_pipe (FILE *f)
+@@ -2349,7 +2406,20 @@ close_file_or_pipe (FILE *f)
  {
    int i; /* iterator */
  
@@ -938,7 +959,7 @@ index d7d4d254..173a3929 100644
      /* if this file was a pipe, pclose() it and return */    
      for (i=0; i<NUM_PIPES; i++) {
        if (pipes[i] == f) {
-@@ -2376,7 +2433,7 @@ u_close_file_or_pipe (unicodefile* f)
+@@ -2376,7 +2446,7 @@ u_close_file_or_pipe (unicodefile* f)
  {
    int i; /* iterator */
  
@@ -947,7 +968,7 @@ index d7d4d254..173a3929 100644
      /* if this file was a pipe, pclose() it and return */
      for (i=0; i<NUM_PIPES; i++) {
        if (pipes[i] == (*f)->f) {
-@@ -2419,7 +2476,7 @@ catch_interrupt (DWORD arg)
+@@ -2419,7 +2489,7 @@ catch_interrupt (DWORD arg)
  static RETSIGTYPE
  catch_interrupt (int arg)
  {
@@ -956,7 +977,28 @@ index d7d4d254..173a3929 100644
  #ifdef OS2
    (void) signal (SIGINT, SIG_ACK);
  #else
-@@ -2478,11 +2535,16 @@ get_date_and_time (integer *minutes,  integer *day,
+@@ -2432,11 +2502,16 @@ catch_interrupt (int arg)
+ #define strtoull _strtoui64
+ #endif
+ 
+-static boolean start_time_set = false;
+-static time_t start_time = 0;
++/* TeXkit: the start-time state is "set once" but initstarttime() runs from the
++ * CONCURRENT mainbody (not the serialized maininit), so concurrent engines race
++ * on these process-global flags/buffers. Make them per-thread (TK_TL = __thread
++ * for XeTeX), like argc/argv above; each engine then computes its own start
++ * time. (Matches the TLS extern in texmfmp.h for start_time_str.) */
++static TK_TL boolean start_time_set = false;
++static TK_TL time_t start_time = 0;
+ 
+-static boolean SOURCE_DATE_EPOCH_set = false;
+-static boolean FORCE_SOURCE_DATE_set = false;
++static TK_TL boolean SOURCE_DATE_EPOCH_set = false;
++static TK_TL boolean FORCE_SOURCE_DATE_set = false;
+ 
+ void init_start_time() {
+     char *source_date_epoch;
+@@ -2478,11 +2553,16 @@ get_date_and_time (integer *minutes,  integer *day,
                     integer *month,  integer *year)
  {
    struct tm *tmptr;
@@ -974,7 +1016,7 @@ index d7d4d254..173a3929 100644
      FORCE_SOURCE_DATE_set = true;
    } else
  #endif /* not onlyTeX */
-@@ -2490,7 +2552,7 @@ get_date_and_time (integer *minutes,  integer *day,
+@@ -2490,7 +2570,7 @@ get_date_and_time (integer *minutes,  integer *day,
      /* whether the envvar was not set (usual case) or invalid,
         use current time.  */
      time_t myclock = time ((time_t *) 0);
@@ -983,7 +1025,7 @@ index d7d4d254..173a3929 100644
  
  #ifndef onlyTeX
      /* warn if they gave an invalid value, empty (null string) ok.  */
-@@ -2755,10 +2817,10 @@ calledit (packedASCIIcode *filename,
+@@ -2755,10 +2835,10 @@ calledit (packedASCIIcode *filename,
       this, please implement that?  */
   {  
    int is_ptr; /* element of input_stack, 0 < input_ptr */  
@@ -997,7 +1039,7 @@ index d7d4d254..173a3929 100644
  #elif defined(MF)
      if (inputstack[is_ptr].namefield <= 255) {
  #else
-@@ -2772,17 +2834,17 @@ calledit (packedASCIIcode *filename,
+@@ -2772,17 +2852,17 @@ calledit (packedASCIIcode *filename,
        FILE *f;
        /* when name_field > 17, index_field specifies the element of
           the input_file array, 1 <= in_open */
@@ -1020,7 +1062,7 @@ index d7d4d254..173a3929 100644
  #else
        f = inputfile[if_ptr];
  #endif
-@@ -2795,7 +2857,7 @@ calledit (packedASCIIcode *filename,
+@@ -2795,7 +2875,7 @@ calledit (packedASCIIcode *filename,
        } else {
          fprintf (stderr, "%s:calledit: not closing unexpected zero", argv[0]);
          fprintf (stderr, " input_file[%d] from input_stack[%d].namefield=%d\n",
@@ -1029,7 +1071,7 @@ index d7d4d254..173a3929 100644
        }
      } /* end name_field > 17 */
    }   /* end for loop for input_stack */
-@@ -3022,7 +3084,7 @@ do_dump (char *p, int item_size, int nitems,  FILE *out_file)
+@@ -3022,7 +3102,7 @@ do_dump (char *p, int item_size, int nitems,  FILE *out_file)
  #endif
      {
        fprintf (stderr, "! Could not write %d %d-byte item(s) to %s.\n",
@@ -1038,7 +1080,7 @@ index d7d4d254..173a3929 100644
        uexit (1);
      }
  
-@@ -3049,7 +3111,7 @@ do_undump (char *p, int item_size, int nitems, FILE *in_file)
+@@ -3049,7 +3129,7 @@ do_undump (char *p, int item_size, int nitems, FILE *in_file)
    if (fread (p, item_size, nitems, in_file) != (size_t) nitems)
  #endif
      FATAL3 ("Could not undump %d %d-byte item(s) from %s",
@@ -1047,7 +1089,7 @@ index d7d4d254..173a3929 100644
  
  #if !defined (WORDS_BIGENDIAN) && !defined (NO_DUMP_SHARE)
    swap_items (p, nitems, item_size);
-@@ -3062,9 +3124,9 @@ do_undump (char *p, int item_size, int nitems, FILE *in_file)
+@@ -3062,9 +3142,9 @@ do_undump (char *p, int item_size, int nitems, FILE *in_file)
  static void
  checkpoolpointer (poolpointer poolptr, size_t len)
  {
@@ -1059,7 +1101,7 @@ index d7d4d254..173a3929 100644
      exit(1);
    }
  }
-@@ -3087,7 +3149,7 @@ maketexstring(const_string s)
+@@ -3087,7 +3167,7 @@ maketexstring(const_string s)
    assert (s != 0);
  #endif
    len = strlen(s);
@@ -1068,7 +1110,7 @@ index d7d4d254..173a3929 100644
  #ifdef XeTeX
    while ((rval = *(cp++)) != 0) {
      UInt16 extraBytes = bytesFromUTF8[rval];
-@@ -3102,11 +3164,11 @@ maketexstring(const_string s)
+@@ -3102,11 +3182,11 @@ maketexstring(const_string s)
      rval -= offsetsFromUTF8[extraBytes];
      if (rval > 0xffff) {
        rval -= 0x10000;
@@ -1083,7 +1125,7 @@ index d7d4d254..173a3929 100644
    }
  #else /* ! XeTeX */
    while (len-- > 0)
-@@ -3182,15 +3244,15 @@ gettexstring (strnumber s)
+@@ -3182,15 +3262,15 @@ gettexstring (strnumber s)
    poolpointer len, i, j;
    string name;
    if (s >= 65536L)
@@ -1102,7 +1144,7 @@ index d7d4d254..173a3929 100644
        if (lo >= 0xDC00 && lo <= 0xDFFF)
          c = 0x10000 + (c - 0xD800) * 0x0400 + lo - 0xDC00;
        else
-@@ -3273,7 +3335,7 @@ remembersourceinfo (strnumber srcfilename, int lineno)
+@@ -3273,7 +3353,7 @@ remembersourceinfo (strnumber srcfilename, int lineno)
  poolpointer
  makesrcspecial (strnumber srcfilename, int lineno)
  {
@@ -1111,7 +1153,7 @@ index d7d4d254..173a3929 100644
    char *filename = gettexstring(srcfilename);
    /* FIXME: Magic number. */
    char buf[40];
-@@ -3284,17 +3346,17 @@ makesrcspecial (strnumber srcfilename, int lineno)
+@@ -3284,17 +3364,17 @@ makesrcspecial (strnumber srcfilename, int lineno)
     */
    sprintf (buf, "src:%d ", lineno);
  
@@ -1132,7 +1174,47 @@ index d7d4d254..173a3929 100644
  
    return (oldpoolptr);
  }
-@@ -3554,15 +3616,15 @@ getcreationdate(void)
+@@ -3357,8 +3437,8 @@ void pdftex_fail(const char *fmt, ...)
+ #endif /* not pdfTeX */
+ 
+ #define TIME_STR_SIZE 30
+-char start_time_str[TIME_STR_SIZE];
+-static char time_str[TIME_STR_SIZE];
++TK_TL char start_time_str[TIME_STR_SIZE];   /* per-thread; see note at start_time_set */
++static TK_TL char time_str[TIME_STR_SIZE];  /* per-thread scratch for makepdftime */
+     /* minimum size for time_str is 24: "D:YYYYmmddHHMMSS+HH'MM'" */
+ 
+ static void
+@@ -3368,12 +3448,14 @@ makepdftime(time_t t, char *time_str, boolean utc)
+     size_t size;
+     int i, off, off_hours, off_mins;
+ 
+-    /* get the time */
++    /* get the time. TeXkit: the _r variants write into the caller's `lt' rather
++     * than gmtime/localtime's shared static struct tm, which concurrent engines
++     * would otherwise race (TSan). */
+     if (utc) {
+-        lt = *gmtime(&t);
++        gmtime_r(&t, &lt);
+     }
+     else {
+-        lt = *localtime(&t);
++        localtime_r(&t, &lt);
+     }
+     size = strftime(time_str, TIME_STR_SIZE, "D:%Y%m%d%H%M%S", &lt);
+     /* expected format: "YYYYmmddHHMMSS" */
+@@ -3392,8 +3474,8 @@ makepdftime(time_t t, char *time_str, boolean utc)
+         time_str[16] = '\0';    /* for safety */
+     }
+ 
+-    /* get the time zone offset */
+-    gmt = *gmtime(&t);
++    /* get the time zone offset (gmtime_r: avoid the shared static struct tm) */
++    gmtime_r(&t, &gmt);
+ 
+     /* this calculation method was found in exim's tod.c */
+     off = 60 * (lt.tm_hour - gmt.tm_hour) + lt.tm_min - gmt.tm_min;
+@@ -3554,15 +3636,15 @@ getcreationdate(void)
      /* In e-pTeX, "init len => call initstarttime()" (as pdftexdir/utils.c)
         yields  unintentional output. */
  
@@ -1151,7 +1233,7 @@ index d7d4d254..173a3929 100644
  #else
      memcpy(&strpool[poolptr], start_time_str, len);
      poolptr += len;
-@@ -3590,15 +3652,15 @@ getfilemoddate(integer s)
+@@ -3590,15 +3672,15 @@ getfilemoddate(integer s)
  	boolean use_utc = FORCE_SOURCE_DATE_set && SOURCE_DATE_EPOCH_set;
          makepdftime(file_data.st_mtime, time_str, use_utc);
          len = strlen(time_str);
@@ -1170,7 +1252,7 @@ index d7d4d254..173a3929 100644
  #else
              memcpy(&strpool[poolptr], time_str, len);
              poolptr += len;
-@@ -3636,13 +3698,13 @@ getfilesize(integer s)
+@@ -3636,13 +3718,13 @@ getfilesize(integer s)
                       "%lu", (long unsigned int) file_data.st_size);
          check_nprintf(i, sizeof(buf));
          len = strlen(buf);
@@ -1187,7 +1269,7 @@ index d7d4d254..173a3929 100644
  #else
              memcpy(&strpool[poolptr], buf, len);
              poolptr += len;
-@@ -3674,9 +3736,9 @@ getfiledump(integer s, int offset, int length)
+@@ -3674,9 +3756,9 @@ getfiledump(integer s, int offset, int length)
          return;
      }
  
@@ -1199,7 +1281,7 @@ index d7d4d254..173a3929 100644
          /* error by str_toks that calls str_room(1) */
          return;
      }
-@@ -3705,7 +3767,7 @@ getfiledump(integer s, int offset, int length)
+@@ -3705,7 +3787,7 @@ getfiledump(integer s, int offset, int length)
          i = snprintf (strbuf, 3, "%.2X", (unsigned int)readbuffer[j]);
          check_nprintf(i, 3);
          for (k = 0; k < i; k++)
@@ -1208,7 +1290,7 @@ index d7d4d254..173a3929 100644
      }
      xfree (readbuffer);
  #else
-@@ -3809,14 +3871,14 @@ getmd5sum(strnumber s, boolean file)
+@@ -3809,14 +3891,14 @@ getmd5sum(strnumber s, boolean file)
          md5_finish(&state, digest);
      }
  
@@ -1246,7 +1328,7 @@ index a6204282..795c4836 100644
  /*  WARNING:
      The definition below must be in sync with their eponym declarations in synctex-xetex.ch1
 diff --git a/texk/web2c/synctexdir/synctex.c b/texk/web2c/synctexdir/synctex.c
-index 28a66580..a62f3015 100644
+index 28a66580..9290ae0c 100644
 --- a/texk/web2c/synctexdir/synctex.c
 +++ b/texk/web2c/synctexdir/synctex.c
 @@ -158,7 +158,7 @@
@@ -1325,8 +1407,25 @@ index 28a66580..a62f3015 100644
   *  size. A binary file would be more appropriate in that respect, but I guess
   *  that some clients like auctex would not like it very much.  we cannot use
   *  "<<13" instead of "/SYNCTEX_UNIT_FACTOR" because the integers are signed and we do not
+@@ -405,7 +405,16 @@ typedef int (*synctex_fprintf_t) (void *, const char *, ...);   /* print formatt
+ #   define SYNCTEX_BITS_PER_BYTE 8
+ 
+ /*  Here are all the local variables gathered in one "synchronization context"  */
++/*  TeXkit: per-thread for XeTeX. This context owns heap buffers (root_name,
++ *  busy_name) allocated in synctexstartinput and freed in synctexabort; as a
++ *  process-global it is shared by concurrent engines, which double-free it
++ *  (ASan: concurrent synctexabort on the same root_name). __thread gives each
++ *  engine its own context. Harmless single TLS slot for single-threaded engines.  */
++#if defined(XeTeX)
++static __thread struct {
++#else
+ static struct {
++#endif
+     void *file;                 /*  the foo.synctex or foo.synctex.gz I/O identifier  */
+     synctex_fprintf_t fprintf;  /*  either fprintf or gzprintf */
+     char *busy_name;            /*  the real "foo.synctex(busy)" or "foo.synctex.gz(busy)" name, with output_directory  */
 diff --git a/texk/web2c/texmfmp.h b/texk/web2c/texmfmp.h
-index f5b8cce6..f4b832f6 100644
+index f5b8cce6..15dea05d 100644
 --- a/texk/web2c/texmfmp.h
 +++ b/texk/web2c/texmfmp.h
 @@ -21,6 +21,13 @@ typedef struct {
@@ -1374,7 +1473,7 @@ index f5b8cce6..f4b832f6 100644
  #endif /* MF */
  
  /* Restore underscores.  */
-@@ -117,7 +124,8 @@ typedef void* voidpointer;
+@@ -117,14 +124,21 @@ typedef void* voidpointer;
  #define kpsetexformat kpse_tex_format
  
  /* Hacks for TeX that are better not to #ifdef, see lib/openclose.c.  */
@@ -1384,7 +1483,34 @@ index f5b8cce6..f4b832f6 100644
  
  /* pdfTeX routines also used for e-pTeX, e-upTeX, and XeTeX */
  #if defined (pdfTeX) || defined (epTeX) || defined (eupTeX) || defined(XeTeX)
-@@ -248,6 +256,35 @@ extern void topenin (void);
+ #if !defined (pdfTeX)
+ extern void pdftex_fail(const char *fmt, ...);
+ #endif
++/* TeXkit: per-thread for XeTeX (see texmfmp.c) so concurrent engines don't race
++ * the start-time buffer; must match the TK_TL-qualified definition. */
++#if defined(XeTeX)
++extern __thread char start_time_str[];
++#else
+ extern char start_time_str[];
++#endif
+ extern void initstarttime(void);
+ extern string find_input_file(integer s);
+ #if !defined(XeTeX)
+@@ -163,7 +177,13 @@ extern __declspec(dllexport) int DLLPROC (int ac, string *av);
+ /* All but the Omega family use this. */
+ #if !defined(Aleph)
+ extern void readtcxfile (void);
++/* TeXkit: per-thread for XeTeX (see texmfmp.c) so the concurrent openlogfile
++ * reader doesn't race maininit's writer; must match the TK_TL definition. */
++#if defined(XeTeX)
++extern __thread string translate_filename;
++#else
+ extern string translate_filename;
++#endif
+ #define translatefilename translate_filename
+ #endif
+ 
+@@ -248,6 +268,35 @@ extern void topenin (void);
  #define aclose(f)     close_file_or_pipe(f)
  #endif
  

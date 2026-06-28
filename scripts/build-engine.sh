@@ -17,6 +17,7 @@ SRC="$ROOT/third_party/texlive-source"
 BUILD="${1:-$ROOT/build-tl}"
 JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
 PATCH="$ROOT/patches/web2c-tls-context.patch"
+PORT="$ROOT/patches/portability.patch"
 RECCH="$ROOT/patches/texkit-rec.ch"
 
 # 1. Submodule present?
@@ -28,28 +29,43 @@ fi
 # 2. Apply the TeXkit patch series onto pristine upstream (idempotent).
 #    reverse-check clean  => already applied  => skip
 #    forward-check clean  => pristine         => apply
-if git -C "$SRC" apply --check -R "$PATCH" >/dev/null 2>&1; then
-  echo "build-engine: TeXkit patches already applied."
-elif git -C "$SRC" apply --check "$PATCH" >/dev/null 2>&1; then
-  echo "build-engine: applying TeXkit patches (de-globalization + TLS kpathsea)..."
-  git -C "$SRC" apply "$PATCH"
-else
-  echo "build-engine: ERROR - patches/web2c-tls-context.patch does not apply cleanly" >&2
-  echo "  (the submodule may have drifted from the pinned upstream commit)." >&2
-  exit 1
-fi
+#    web2c-tls-context.patch : de-globalization + TLS kpathsea + I/O seams
+#    portability.patch       : cross-platform/embedding fixes (macOS CoreText
+#                              de-glob, non-fatal kpathsea self-location)
+apply_patch() {
+  _p="$1"; _desc="$2"
+  if git -C "$SRC" apply --check -R "$_p" >/dev/null 2>&1; then
+    echo "build-engine: $_desc already applied."
+  elif git -C "$SRC" apply --check "$_p" >/dev/null 2>&1; then
+    echo "build-engine: applying $_desc..."
+    git -C "$SRC" apply "$_p"
+  else
+    echo "build-engine: ERROR - $_p does not apply cleanly" >&2
+    echo "  (the submodule may have drifted from the pinned upstream commit)." >&2
+    exit 1
+  fi
+}
+apply_patch "$PATCH" "de-globalization + TLS kpathsea patch"
+apply_patch "$PORT"  "cross-platform/embedding patch"
 # The canonical shipout-hook change file (consumed at codegen by texkit-rec.ch;
 # the generated-C hooks are (re)applied by patches/spikes/reent/build.sh).
 [ -f "$SRC/texk/web2c/xetexdir/texkit-rec.ch" ] || cp "$RECCH" "$SRC/texk/web2c/xetexdir/texkit-rec.ch"
 
 # 3. Configure (once) + build.
+#    kpathsea: build the VENDORED kpathsea (NOT --with-system-kpathsea) on every
+#    platform. Our patch makes kpse_def_inst thread-local, so the engine must be
+#    compiled AND linked against the same modified kpathsea; using the host's
+#    system kpathsea headers for the main build would (a) assume a non-TLS
+#    kpse_def_inst that mismatches the linked TLS one, and (b) tie the build to
+#    whatever kpathsea version the host happens to ship. Building it from the
+#    pinned submodule keeps the whole engine consistent and reproducible.
 mkdir -p "$BUILD"
 if [ ! -f "$BUILD/config.status" ]; then
-  echo "build-engine: configuring (xetex, system libs)..."
+  echo "build-engine: configuring (xetex, vendored kpathsea, system media libs)..."
   ( cd "$BUILD" && "$SRC/configure" \
       --disable-all-pkgs --enable-web2c --enable-xetex \
       --disable-native-texlive-build --disable-shared \
-      --with-system-kpathsea --with-system-zlib --with-system-libpng \
+      --with-system-zlib --with-system-libpng \
       --with-system-freetype2 --with-system-graphite2 --with-system-harfbuzz \
       --with-system-icu \
       CFLAGS="-O2 -g" CXXFLAGS="-O2 -g" )
@@ -72,9 +88,8 @@ fi
 echo "build-engine: make -k -j$JOBS (xetex libs/objects; standalone binaries are skipped)..."
 ( cd "$BUILD" && make -k -j"$JOBS" CXXFLAGS="-std=gnu++17 -O2 -g" ) || true
 
-# Build the VENDORED (TLS-patched) kpathsea explicitly: --with-system-kpathsea
-# makes the main build use the system one, but the de-globalized engine needs the
-# thread-local kpse_def_inst from texk/kpathsea/{kpathsea.c,types.h} (the patch).
+# Ensure the vendored (TLS-patched) kpathsea is built even if `make -k` skipped
+# it after an unrelated failure (it is an ordinary part of the tree now).
 echo "build-engine: make -j$JOBS texk/kpathsea (vendored thread-local kpathsea)..."
 ( cd "$BUILD/texk/kpathsea" && make -j"$JOBS" ) || true
 

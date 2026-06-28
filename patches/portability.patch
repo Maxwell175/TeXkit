@@ -1,0 +1,44 @@
+diff --git a/texk/kpathsea/progname.c b/texk/kpathsea/progname.c
+index a984eabc..b67e4d47 100644
+--- a/texk/kpathsea/progname.c
++++ b/texk/kpathsea/progname.c
+@@ -382,9 +382,14 @@ kpathsea_selfdir (kpathsea kpse, const_string argv0)
+   /* If we can't expand symlinks (--progname=nonesuch), give up.  */
+   name = expand_symlinks (kpse, self);
+   if (!name) {
+-    fprintf (stderr, "kpathsea: Can't get directory of program name: %s\n",
+-             self);
+-    exit (1);
++    /* TeXkit: kpathsea is embedded in a host process here, with no on-disk
++       `xetex' program to locate (the program name is synthetic and there is no
++       /proc/self/exe on every platform). An embedded library must never exit()
++       the host, so fall back to the unexpanded path and continue; the host
++       resolves real files through the I/O seam (or an explicit TEXMF*). */
++    fprintf (stderr, "kpathsea: warning: cannot locate program directory (%s); "
++             "continuing without self-location\n", self);
++    name = xstrdup (self);
+   }
+ 
+   /* If we have something real, we can resolve ./ and ../ elements.  */
+diff --git a/texk/web2c/xetexdir/XeTeX_mac.c b/texk/web2c/xetexdir/XeTeX_mac.c
+index bf9fdeb9..4819b285 100644
+--- a/texk/web2c/xetexdir/XeTeX_mac.c
++++ b/texk/web2c/xetexdir/XeTeX_mac.c
+@@ -45,6 +45,17 @@ authorization from the copyright holders.
+ #include "XeTeX_ext.h"
+ #include "XeTeXLayoutInterface.h"
+ 
++/* TeXkit: these engine globals were de-globalized into the thread-local
++ * xetex_context. Upstream's macOS sources still use the bare names (the patch
++ * only rewrote XeTeX_ext.c and the generated code), so map them to the context
++ * slot via TKG(), exactly as XeTeX_ext.c does. Scoped to this file. */
++#define fontarea              TKG(fontarea)
++#define fontlayoutengine      TKG(fontlayoutengine)
++#define fontletterspace       TKG(fontletterspace)
++#define loadedfontflags       TKG(loadedfontflags)
++#define loadedfontletterspace TKG(loadedfontletterspace)
++#define nativefonttypeflag    TKG(nativefonttypeflag)
++
+ static inline double
+ TeXtoPSPoints(double pts)
+ {

@@ -256,7 +256,11 @@ static size_t bytes_to_cstr(texkit_bytes b, char *dst, size_t cap) {
     return n;
 }
 
-#include <getopt.h>   /* optind reset between runs */
+/* optind reset between runs. Declared directly rather than via <getopt.h>: the
+ * engine headers already pull in kpathsea's getopt.h, and including the system
+ * one too redefines `struct option' on macOS. `optind' is the standard POSIX
+ * extern int. */
+extern int optind;
 #include <pthread.h>
 
 /* The engine's per-instance state lives in xetex_context, so distinct engines
