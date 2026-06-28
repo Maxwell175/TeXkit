@@ -1,0 +1,63 @@
+@PACKAGE_INIT@
+# TeXkitConfig.cmake - find_package(TeXkit) support for downstream projects.
+#
+#   find_package(TeXkit REQUIRED)
+#   add_executable(app main.c)
+#   target_link_libraries(app PRIVATE TeXkit::core)    # or TeXkit::std
+#
+# TeXkit ships as ONE self-contained static archive (lib/libtexkit.a) bundling
+# texkit-core, texkit-std, and the whole de-globalized + shipout-hooked XeTeX
+# engine (xetex, kpathsea, teckit, pplib, md5, ...). All the circular static
+# dependencies are resolved INSIDE that archive, so a consumer just links it plus
+# the system libraries it pulls in (located here via pkg-config).
+#
+# Platform link notes:
+#   * Linux  - links libstdc++ + libm; the engine objects are non-PIC, so the
+#              executable is linked -no-pie.
+#   * macOS  - links libc++ + the ApplicationServices/Cocoa frameworks (CoreText
+#              font manager + Objective-C runtime); two weak engine symbols
+#              (nameoffile/namelength) are allowed to stay undefined.
+# Requires pkg-config and the system -dev packages (harfbuzz, graphite2, icu,
+# freetype, libpng, fontconfig, zlib). For keg-only Homebrew icu4c, point
+# PKG_CONFIG_PATH at its .pc directory.
+
+include(CMakeFindDependencyMacro)
+set(THREADS_PREFER_PTHREAD_FLAG ON)
+find_dependency(Threads)
+find_dependency(PkgConfig)
+pkg_check_modules(TK_SYS REQUIRED
+  harfbuzz harfbuzz-subset graphite2 freetype2 libpng fontconfig icu-uc icu-i18n zlib)
+
+set(_tk_archive "${PACKAGE_PREFIX_DIR}/lib/libtexkit.a")
+if(APPLE)
+  set(_tk_link "${TK_SYS_LDFLAGS};-lc++;-framework ApplicationServices;-framework Cocoa;Threads::Threads")
+  set(_tk_lopt "-Wl,-U,_nameoffile" "-Wl,-U,_namelength")
+else()
+  set(_tk_link "${TK_SYS_LDFLAGS};stdc++;m;Threads::Threads")
+  set(_tk_lopt "-no-pie")
+endif()
+
+# --- texkit-core: the ABI + bridge + real engine glue. ------------------------
+if(NOT TARGET TeXkit::core)
+  add_library(TeXkit::core STATIC IMPORTED)
+  set_target_properties(TeXkit::core PROPERTIES
+    IMPORTED_LOCATION "${_tk_archive}"
+    INTERFACE_INCLUDE_DIRECTORIES "${PACKAGE_PREFIX_DIR}/include"
+    INTERFACE_COMPILE_DEFINITIONS "TEXKIT_STATIC"
+    INTERFACE_LINK_OPTIONS "${_tk_lopt}"
+    INTERFACE_LINK_LIBRARIES "${_tk_link}")
+endif()
+
+# --- texkit-std: the opt-in default seam implementations. ---------------------
+# Same bundled archive; the std factories live in it too.
+if(NOT TARGET TeXkit::std)
+  add_library(TeXkit::std STATIC IMPORTED)
+  set_target_properties(TeXkit::std PROPERTIES
+    IMPORTED_LOCATION "${_tk_archive}"
+    INTERFACE_INCLUDE_DIRECTORIES "${PACKAGE_PREFIX_DIR}/include"
+    INTERFACE_COMPILE_DEFINITIONS "TEXKIT_STATIC"
+    INTERFACE_LINK_OPTIONS "${_tk_lopt}"
+    INTERFACE_LINK_LIBRARIES "${_tk_link}")
+endif()
+
+check_required_components(TeXkit)

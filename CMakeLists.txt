@@ -79,6 +79,10 @@ if(TEXKIT_BUILD_TESTS)
   add_subdirectory(tests)
 endif()
 
+# Install/export rules: build a relocatable SDK (find_package(TeXkit)) + an
+# example-apps bundle. Included last so every target it references is defined.
+include(TeXkitInstall)
+
 message(STATUS "TeXkit ${PROJECT_VERSION}: core(dep-free) std=${TEXKIT_BUILD_STD} "
         "tests=${TEXKIT_BUILD_TESTS} examples=${TEXKIT_BUILD_EXAMPLES} "
         "asan=${TEXKIT_ASAN} tls=${TEXKIT_TLS_MODEL}")
