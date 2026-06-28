@@ -1,0 +1,187 @@
+name: CI
+
+# Build TeXkit on each platform, run the test suite, and publish two artifacts
+# per platform:
+#   * texkit-sdk-<os>      - headers + the bundled libtexkit.a + TeXkitConfig.cmake
+#                            (everything needed for find_package(TeXkit))
+#   * texkit-examples-<os> - the built reference host apps + sample documents
+#
+# Platform support tiers:
+#   * Linux   - fully supported (reference platform); GNU ld --start-group +
+#               -no-pie link line, libstdc++.
+#   * macOS   - fully supported (Apple Silicon validated). The de-globalization
+#               patch covers the CoreText font manager too (patches/portability
+#               .patch); ld64 resolves the static archives, links libc++ + the
+#               ApplicationServices/Cocoa frameworks. Engine + kpathsea are built
+#               from source (no system kpathsea). Heavy concurrent font loading
+#               may still touch CoreText global state (full iOS work).
+#   * Windows - EXPERIMENTAL (continue-on-error), via MSYS2/MinGW (the GNU
+#               toolchain the autotools engine build + non-PIC link line need;
+#               an MSVC build is not attempted).
+# The Windows job uploads artifacts only if it gets far enough to produce them.
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ---- Linux + macOS share a bash pipeline; deps differ per OS. --------------
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, name: linux, experimental: false }
+          - { os: macos-latest,  name: macos, experimental: false }
+    steps:
+      - uses: actions/checkout@v4
+        # The huge texlive-source submodule is fetched shallowly by
+        # scripts/build-engine.sh, not here, to keep the checkout fast.
+        with:
+          submodules: false
+
+      - name: Resolve pinned engine submodule commit
+        id: tl
+        run: echo "sha=$(git ls-tree HEAD third_party/texlive-source | awk '{print $3}')" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          # kpathsea is built from the pinned submodule (vendored, TLS-patched),
+          # so no libkpathsea-dev is needed.
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build perl pkg-config \
+            libfontconfig1-dev libfreetype-dev libharfbuzz-dev libgraphite2-dev \
+            libicu-dev libpng-dev zlib1g-dev libcurl4-openssl-dev qt6-base-dev
+
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew update
+          brew install cmake ninja pkg-config harfbuzz icu4c freetype graphite2 \
+            libpng fontconfig curl qt6
+          # The SDK archive is merged with Apple's libtool (cctools) -- already in
+          # the toolchain; no GNU ar needed. Expose the keg-only icu4c + brew
+          # libs to pkg-config and the compiler.
+          {
+            echo "PKG_CONFIG_PATH=$(brew --prefix icu4c)/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig"
+            echo "CPPFLAGS=-I$(brew --prefix)/include"
+            echo "LDFLAGS=-L$(brew --prefix)/lib"
+          } >> "$GITHUB_ENV"
+
+      - name: Cache the built engine (build-tl/)
+        uses: actions/cache@v4
+        with:
+          path: build-tl
+          key: engine-${{ runner.os }}-${{ steps.tl.outputs.sha }}-${{ hashFiles('patches/web2c-tls-context.patch', 'patches/texkit-rec.ch', 'scripts/build-engine.sh') }}
+
+      - name: Build the XeTeX engine (from the submodule + patches)
+        run: sh scripts/build-engine.sh
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Stage the SDK + examples
+        run: |
+          cmake --install build --component sdk      --prefix dist/sdk
+          cmake --install build --component examples --prefix dist/examples
+
+      - name: Verify the SDK with a downstream find_package(TeXkit) consumer
+        run: |
+          cmake -S tests/consumer -B build-consumer \
+                -DCMAKE_PREFIX_PATH="$PWD/dist/sdk"
+          cmake --build build-consumer
+          ctest --test-dir build-consumer --output-on-failure
+
+      - name: Upload SDK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: texkit-sdk-${{ matrix.name }}
+          path: dist/sdk
+          if-no-files-found: error
+
+      - name: Upload examples artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: texkit-examples-${{ matrix.name }}
+          path: dist/examples
+          if-no-files-found: error
+
+  # ---- Windows needs a GNU toolchain; MSYS2/MinGW provides one. --------------
+  windows:
+    name: windows
+    runs-on: windows-latest
+    continue-on-error: true     # EXPERIMENTAL: autotools engine build under MinGW
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            git base-devel perl autoconf automake libtool pkgconf
+            mingw-w64-x86_64-toolchain mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja mingw-w64-x86_64-harfbuzz
+            mingw-w64-x86_64-icu mingw-w64-x86_64-freetype
+            mingw-w64-x86_64-graphite2 mingw-w64-x86_64-libpng
+            mingw-w64-x86_64-zlib mingw-w64-x86_64-fontconfig
+            mingw-w64-x86_64-curl mingw-w64-x86_64-qt6-base
+
+      - name: Build the XeTeX engine (from the submodule + patches)
+        run: sh scripts/build-engine.sh
+
+      - name: Configure / build / test
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+
+      - name: Stage the SDK + examples
+        run: |
+          cmake --install build --component sdk      --prefix dist/sdk
+          cmake --install build --component examples --prefix dist/examples
+
+      - name: Verify the SDK with a downstream consumer
+        run: |
+          cmake -S tests/consumer -B build-consumer -DCMAKE_PREFIX_PATH="$PWD/dist/sdk"
+          cmake --build build-consumer
+          ctest --test-dir build-consumer --output-on-failure
+
+      - name: Upload SDK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: texkit-sdk-windows
+          path: dist/sdk
+          if-no-files-found: error
+
+      - name: Upload examples artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: texkit-examples-windows
+          path: dist/examples
+          if-no-files-found: error
