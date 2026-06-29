@@ -143,13 +143,16 @@ add_custom_command(OUTPUT "${MERGED}"
 add_custom_target(texkit-msvc ALL DEPENDS "${MERGED}")
 
 # ---- the vcpkg + system link line a consumer needs ---------------------------
-set(L "${VCPKG_INSTALLED}/lib")
-set(TK_DEP_LIBS
-  "${L}/harfbuzz.lib" "${L}/harfbuzz-subset.lib" "${L}/harfbuzz-icu.lib"
-  "${L}/graphite2.lib" "${L}/freetype.lib" "${L}/fontconfig.lib" "${L}/libpng16.lib"
-  "${L}/zs.lib" "${L}/brotlidec.lib" "${L}/brotlicommon.lib" "${L}/bz2.lib"
-  "${L}/libexpatMT.lib" "${L}/icuin.lib" "${L}/icuuc.lib" "${L}/icudt.lib"
-  ws2_32 advapi32 user32 gdi32 ole32 oleaut32 shell32 shlwapi normaliz version)
+# Link every static lib in the vcpkg release lib dir rather than naming each one
+# (lib names like zs.lib / icuin.lib / libexpatMT.lib drift between vcpkg
+# versions); the x64-windows-static lib dir holds only the release archives, and
+# over-linking is harmless (the linker pulls only what it needs).
+file(GLOB TK_VCPKG_LIBS "${VCPKG_INSTALLED}/lib/*.lib")
+if(NOT TK_VCPKG_LIBS)
+  message(FATAL_ERROR "No .lib files in ${VCPKG_INSTALLED}/lib - set -DVCPKG_INSTALLED to the x64-windows-static install dir.")
+endif()
+set(TK_SYS_LIBS ws2_32 advapi32 user32 gdi32 ole32 oleaut32 shell32 shlwapi normaliz version)
+set(TK_DEP_LIBS ${TK_VCPKG_LIBS} ${TK_SYS_LIBS})
 file(WRITE "${CMAKE_BINARY_DIR}/texkit-link-line.txt" "${MERGED};${TK_DEP_LIBS}")
 
 # ---- consumer smoke test (links the merged lib directly) ---------------------
