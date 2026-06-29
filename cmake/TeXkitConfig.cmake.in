@@ -32,6 +32,12 @@ set(_tk_archive "${PACKAGE_PREFIX_DIR}/lib/libtexkit.a")
 if(APPLE)
   set(_tk_link "${TK_SYS_LDFLAGS};-lc++;-framework ApplicationServices;-framework Cocoa;Threads::Threads")
   set(_tk_lopt "-Wl,-U,_nameoffile" "-Wl,-U,_namelength")
+elseif(WIN32)
+  # MinGW consumer: + ws2_32 (texmfmp.c --ipc Winsock), and define the engine's
+  # vestigial nameoffile/namelength to 0 (==NULL, as on Linux/macOS; never
+  # dereferenced) since GNU ld on Windows cannot leave them undefined in an .exe.
+  set(_tk_link "${TK_SYS_LDFLAGS};stdc++;m;ws2_32;Threads::Threads")
+  set(_tk_lopt "-Wl,--defsym=nameoffile=0" "-Wl,--defsym=namelength=0")
 else()
   set(_tk_link "${TK_SYS_LDFLAGS};stdc++;m;Threads::Threads")
   set(_tk_lopt "-no-pie")

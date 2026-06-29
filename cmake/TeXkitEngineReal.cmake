@@ -136,6 +136,28 @@ if(APPLE)
     "-framework ApplicationServices" "-framework Cocoa")
   target_link_options(texkit-engine-real INTERFACE
     "-Wl,-U,_nameoffile" "-Wl,-U,_namelength")
+elseif(WIN32)
+  # MinGW: GNU ld, so --start-group resolves the circular static deps as on Linux;
+  # stdc++ for the engine's C++ objects. Two Windows-only link needs:
+  #   * ws2_32 -- texmfmp.c's --ipc support (ipc_open_out/ipc_snd/...) calls the
+  #     Winsock API (WSAStartup/socket/connect/...); unused by TeXkit but compiled
+  #     into xetexextra-reent.o, so the symbols must resolve.
+  #   * nameoffile/namelength -- the de-globalized openclose.o references these
+  #     engine globals, which on Linux/macOS are left undefined (weak / -Wl,-U) and
+  #     never dereferenced in the embedding. GNU ld on Windows cannot leave them
+  #     undefined in an .exe, so define them to 0 (==NULL) at link time, matching
+  #     the Linux/macOS behaviour.
+  target_link_libraries(texkit-engine-real INTERFACE
+    "-Wl,--start-group"
+    ${_reent_objs}
+    ${_eng_objs}
+    ${TK_SYS_LDFLAGS}
+    m
+    "-Wl,--end-group"
+    stdc++
+    ws2_32)
+  target_link_options(texkit-engine-real INTERFACE
+    "-Wl,--defsym=nameoffile=0" "-Wl,--defsym=namelength=0")
 else()
   # --start-group resolves the circular static deps (libxetex <-> kpathsea <->
   # lib <-> md5); -no-pie because the engine objects are non-PIC; stdc++ for the

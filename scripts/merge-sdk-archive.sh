@@ -28,6 +28,18 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 ENG="$ROOT/build-tl/texk/web2c"
 REENT="$ROOT/patches/spikes/reent"
 
+# On Windows, GNU ar/ranlib are native MinGW tools that do not understand MSYS
+# paths (/c/...) from `pwd`; the MRI addmod/addlib lines then fail with "can't
+# open file". Convert every path the archiver sees to a mixed (C:/...) path it
+# can open. (cygpath exists only under MSYS2/Cygwin.)
+case "$(uname -s)" in
+  *MINGW*|*MSYS*|*CYGWIN*)
+    ROOT=$(cygpath -m "$ROOT");     ENG=$(cygpath -m "$ENG")
+    REENT=$(cygpath -m "$REENT");   OUT_A=$(cygpath -m "$OUT_A")
+    CORE_A=$(cygpath -m "$CORE_A"); STD_A=$(cygpath -m "$STD_A")
+    ;;
+esac
+
 # Engine inputs (built before this runs), in link order. The reent objects come
 # before the stock archives so their symbols win; lib.a's two TLS-clashing stock
 # objects (openclose.o, setupvar.o) are dropped -- the reent versions replace

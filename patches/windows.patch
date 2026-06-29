@@ -1,0 +1,355 @@
+diff --git a/texk/web2c/web2c/fixwrites.c b/texk/web2c/web2c/fixwrites.c
+--- a/texk/web2c/web2c/fixwrites.c
++++ b/texk/web2c/web2c/fixwrites.c
+@@ -4,7 +4,17 @@
+ #include <w2c/config.h>
+ #include <kpathsea/c-pathmx.h>
+ 
+-char buf[BUFSIZ], filename[PATH_MAX], args[100];
++/* TeXkit: the de-globalization patch rewrites engine globals to
++   `xetex_tls_ctx->s_<name>', so individual generated lines are far longer than
++   in stock web2c.  The line buffers here are sized with BUFSIZ, which is only
++   512 on the Windows CRT (vs 8192 on glibc), so a long de-globalized line (e.g.
++   final_cleanup's statistics fprintf) overflows buf/tbuf/temp and crashes
++   fixwrites mid-output -> a truncated xetex0.c.  Use a generous fixed size on
++   every platform. */
++#undef BUFSIZ
++#define BUFSIZ 65536
++
++char buf[BUFSIZ], filename[PATH_MAX], args[4096];
+ char *file, *argp, *as, *cmd;
+ 
+ int tex = false;
+diff --git a/texk/web2c/lib/texmfmp.c b/texk/web2c/lib/texmfmp.c
+--- a/texk/web2c/lib/texmfmp.c
++++ b/texk/web2c/lib/texmfmp.c
+@@ -26,6 +26,12 @@
+ #if defined (HAVE_SYS_TIME_H)
+ #include <sys/time.h>
+ #elif defined (HAVE_SYS_TIMEB_H)
++/* TeXkit/MSVC: kpathsea's win32lib.h does `#define timezone _timezone', which
++   collides with the `timezone' member of <sys/timeb.h>'s struct timeb. The
++   engine never uses the timezone global, so drop the macro before the include. */
++#ifdef timezone
++#undef timezone
++#endif
+ #include <sys/timeb.h>
+ #endif
+ #include <time.h> /* For `struct tm'.  Moved here for Visual Studio 2005.  */
+@@ -735,8 +741,8 @@
+    XETEX_THREAD_LOCAL is the engine's thread-local qualifier (empty/_Thread_local
+    /thread_local per language); harmless (single TLS slot) for single-run hosts. */
+ #if defined(XeTeX)
+-__thread char **argv;          /* per-thread; matches extern in lib/lib.h */
+-__thread int argc;
++TK_TLS char **argv;          /* per-thread; matches extern in lib/lib.h */
++TK_TLS int argc;
+ #else
+ char **argv;
+ int argc;
+@@ -747,9 +753,9 @@
+    -> log/output filename, progname, tcx, src-specials).  For a multi-instance
+    host they must be per-thread, exactly like argc/argv; otherwise a concurrently
+    starting instance overwrites them and corrupts e.g. the log filename.
+-   TK_TL is __thread for XeTeX (empty elsewhere -- harmless single TLS slot). */
++   TK_TL is TK_TLS for XeTeX (empty elsewhere -- harmless single TLS slot). */
+ #if defined(XeTeX)
+-# define TK_TL __thread
++# define TK_TL TK_TLS
+ #else
+ # define TK_TL
+ #endif
+@@ -1249,7 +1255,7 @@
+ #ifdef XeTeX
+   /* TeXkit reentrancy: per-thread so concurrent instances don't share one
+      terminal-input record (each context's s_termin points at its own). */
+-  static __thread UFILE termin_file;
++  static TK_TLS UFILE termin_file;
+   if (TKG(termin) == 0) {
+     TKG(termin) = &termin_file;
+     TKG(termin)->f = stdin;
+@@ -2478,7 +2484,7 @@
+   switch (arg) {
+   case CTRL_C_EVENT:
+   case CTRL_BREAK_EVENT:
+-    interrupt = 1;
++    TKG(interrupt) = 1;
+     return TRUE;
+   default:
+     /* No need to set interrupt as we are exiting anyway */
+@@ -2504,7 +2510,7 @@
+ 
+ /* TeXkit: the start-time state is "set once" but initstarttime() runs from the
+  * CONCURRENT mainbody (not the serialized maininit), so concurrent engines race
+- * on these process-global flags/buffers. Make them per-thread (TK_TL = __thread
++ * on these process-global flags/buffers. Make them per-thread (TK_TL = TK_TLS
+  * for XeTeX), like argc/argv above; each engine then computes its own start
+  * time. (Matches the TLS extern in texmfmp.h for start_time_str.) */
+ static TK_TL boolean start_time_set = false;
+diff --git a/texk/web2c/lib/openclose.c b/texk/web2c/lib/openclose.c
+--- a/texk/web2c/lib/openclose.c
++++ b/texk/web2c/lib/openclose.c
+@@ -74,21 +74,28 @@
+    strong tk_p_nameoffile()/tk_p_namelength() (returning &ctx->s_name); the weak
+    fallbacks below keep this file correct for engines that still use a classic
+    global (the strong engine symbol overrides them at link time).  */
++#if defined(_MSC_VER)
++/* MSVC has no weak symbols; the de-globalized engine (XeTeX_ext.c) always links
++   the strong tk_p_nameoffile()/tk_p_namelength(), so just declare them here. */
++extern string   *tk_p_nameoffile(void);
++extern unsigned *tk_p_namelength(void);
++#else
+ extern string nameoffile __attribute__((weak));
+ extern unsigned namelength __attribute__((weak));
+ string *__attribute__((weak)) tk_p_nameoffile(void) { return &nameoffile; }
+ unsigned *__attribute__((weak)) tk_p_namelength(void) { return &namelength; }
++#endif
+ #define nameoffile (*tk_p_nameoffile())
+ #define namelength (*tk_p_namelength())
+ 
+ /* Define some variables. */
+ /* For "file:line:error" style error messages.
+-   TeXkit: __thread -- written per-run inside mainbody (open_input records the
++   TeXkit: TK_TLS -- written per-run inside mainbody (open_input records the
+    resolved path here), so concurrently-running engine instances must each get
+-   their own, else they race (TSan-confirmed).  __thread (not the context) keeps
++   their own, else they race (TSan-confirmed).  TK_TLS (not the context) keeps
+    this engine-agnostic lib file compilable once for every web2c program; a run
+    is single-threaded so per-thread == per-instance during the run. */
+-__thread string fullnameoffile; /* Defaults to NULL.  */
++TK_TLS string fullnameoffile; /* Defaults to NULL.  */
+ static string recorder_name; /* Defaults to NULL.  */
+ static FILE *recorder_file;  /* Defaults to NULL.  */
+ /* For the filename recorder. */
+@@ -98,11 +105,11 @@
+ 
+ /* For TeX and MetaPost.  See below.  Always defined so we don't have to
+    #ifdef, and thus this file can be compiled once and go in lib.a.
+-   TeXkit: __thread -- texinputtype is written per-run in mainbody (TSan-confirmed
++   TeXkit: TK_TLS -- texinputtype is written per-run in mainbody (TSan-confirmed
+    race) and tfmtemp during TFM reading; per-thread isolates concurrent engines. */
+-__thread int tfmtemp;
+-__thread int ocptemp;
+-__thread int texinputtype;
++TK_TLS int tfmtemp;
++TK_TLS int ocptemp;
++TK_TLS int texinputtype;
+ 
+ /* Helpers for the filename recorder... */
+ /* Start the recorder */
+diff --git a/texk/kpathsea/progname.c b/texk/kpathsea/progname.c
+--- a/texk/kpathsea/progname.c
++++ b/texk/kpathsea/progname.c
+@@ -574,21 +574,39 @@
+ #endif
+ 
+     /* SearchPath() always gives back an absolute directory */
+-    if (SearchPath(NULL, argv0, ".exe", PATH_MAX, short_path, &fp) == 0)
+-        LIB_FATAL1("Can't determine where the executable %s is.\n", argv0);
++    if (SearchPath(NULL, argv0, ".exe", PATH_MAX, short_path, &fp) == 0) {
++        /* TeXkit: embedded in a host process with no on-disk `xetex.exe' to
++           locate (the program name is synthetic). An embedded library must never
++           exit() the host, so warn and fall back to argv0; the host resolves real
++           files through the I/O seam or an explicit TEXMF*. This mirrors the
++           non-WIN32 kpathsea_selfdir fix in patches/portability.patch. */
++        fprintf (stderr, "kpathsea: warning: cannot locate program directory "
++                 "(%s); continuing without self-location\n", argv0);
++        strncpy (short_path, argv0, PATH_MAX - 1);
++        short_path[PATH_MAX - 1] = '\0';
++    }
+ #if defined(__MINGW32__)
+     if (!win32_get_long_filename(short_path, path, sizeof(path))) {
+-        LIB_FATAL1("This path points to an invalid file : %s\n", short_path);
++        /* TeXkit: non-fatal (see above) -- keep the unexpanded path. */
++        strncpy (path, short_path, sizeof(path) - 1);
++        path[sizeof(path) - 1] = '\0';
+     }
+     /* slashify the dirname */
+     for (fp = path; fp && *fp; fp++)
+         if (IS_DIR_SEP(*fp)) *fp = DIR_SEP;
+ #else /* !__MINGW32__ */
+-    if (kpathsea_getlongpath(kpse, path, short_path, PATH_MAX) == 0)
+-        FATAL1("Can't get long name for %s.\n", short_path);
+-    if ((hnd = FindFirstFile(short_path, &ffd)) == INVALID_HANDLE_VALUE)
+-        FATAL1("The following path points to an invalid file : %s\n", path);
+-    FindClose(hnd);
++    /* TeXkit: embedded, with no on-disk `xetex' to resolve -- keep self-location
++       non-fatal (see the SearchPath fallback above and the non-WIN32 selfdir fix
++       in patches/portability.patch). Fall back to the unexpanded path. */
++    if (kpathsea_getlongpath(kpse, path, short_path, PATH_MAX) == 0) {
++        strncpy (path, short_path, PATH_MAX - 1);
++        path[PATH_MAX - 1] = '\0';
++    } else if ((hnd = FindFirstFile(short_path, &ffd)) == INVALID_HANDLE_VALUE) {
++        strncpy (path, short_path, PATH_MAX - 1);
++        path[PATH_MAX - 1] = '\0';
++    } else {
++        FindClose(hnd);
++    }
+     /* dirname aleady slashified in WIN32 */
+ #endif /* !__MINGW32__ */
+     /* sdir will be the directory of the executable, ie: c:/TeX/bin */
+diff --git a/texk/kpathsea/types.h b/texk/kpathsea/types.h
+--- a/texk/kpathsea/types.h
++++ b/texk/kpathsea/types.h
+@@ -18,6 +18,19 @@
+ #ifndef KPATHSEA_TYPES_H
+ #define KPATHSEA_TYPES_H
+ 
++/* TeXkit: portable thread-local storage qualifier (de-globalization uses it).
++   __thread is GCC/Clang; MSVC spells it __declspec(thread); both work in C and
++   C++. (C11 _Thread_local is C-only, so it is the last resort.) */
++#ifndef TK_TLS
++# if defined(_MSC_VER)
++#  define TK_TLS __declspec(thread)
++# elif defined(__GNUC__) || defined(__clang__)
++#  define TK_TLS __thread
++# else
++#  define TK_TLS _Thread_local
++# endif
++#endif
++
+ /* Our string, boolean, etc.  */
+ #include <kpathsea/simpletypes.h>
+ 
+@@ -317,7 +330,7 @@
+ 
+ /* TeXkit: thread-local default instance (see kpathsea.c); kpse_def is a
+    per-thread address rather than a shared global pointer. */
+-extern __thread KPSEDLL kpathsea_instance kpse_def_inst;
++extern TK_TLS KPSEDLL kpathsea_instance kpse_def_inst;
+ #define kpse_def (&kpse_def_inst)
+ 
+ #define kpathsea_debug               kpse_def_inst.debug
+diff --git a/texk/kpathsea/kpathsea.c b/texk/kpathsea/kpathsea.c
+--- a/texk/kpathsea/kpathsea.c
++++ b/texk/kpathsea/kpathsea.c
+@@ -137,6 +137,6 @@
+    (search-path caches, recorder, program name, ...) instead of racing on one
+    process-global instance.  `kpse_def' is read-only (only ever &kpse_def_inst),
+    so types.h makes it the macro `(&kpse_def_inst)' -- a per-thread address. */
+-__thread kpathsea_instance kpse_def_inst;
++TK_TLS kpathsea_instance kpse_def_inst;
+ 
+ #endif /* KPSE_COMPAT_API */
+diff --git a/texk/web2c/lib/lib.h b/texk/web2c/lib/lib.h
+--- a/texk/web2c/lib/lib.h
++++ b/texk/web2c/lib/lib.h
+@@ -36,12 +36,12 @@
+ #ifndef NOT_WEB2C
+ /* Only used in Web2C programs and possibly harmful otherwise.  */
+ /* TeXkit reentrancy: per-invocation driver state, per-thread for a multi-instance
+-   host (must match the definition's qualifier in texmfmp.c).  __thread is used
++   host (must match the definition's qualifier in texmfmp.c).  TK_TLS is used
+    directly because the engine's XETEX_THREAD_LOCAL macro is not yet defined this
+    early in the xetexd.h include chain. */
+ #if defined(XeTeX)
+-extern __thread int argc;
+-extern __thread string *argv;
++extern TK_TLS int argc;
++extern TK_TLS string *argv;
+ #else
+ extern int argc;
+ extern string *argv;
+@@ -59,7 +59,7 @@
+ extern void recorder_record_input (const_string);
+ extern void recorder_record_output (const_string);
+ 
+-extern __thread string fullnameoffile;   /* TeXkit: per-run, __thread (see openclose.c) */
++extern TK_TLS string fullnameoffile;   /* TeXkit: per-run, TK_TLS (see openclose.c) */
+ extern boolean recorder_enabled;
+ extern string output_directory;
+ 
+diff --git a/texk/web2c/synctexdir/synctex.c b/texk/web2c/synctexdir/synctex.c
+--- a/texk/web2c/synctexdir/synctex.c
++++ b/texk/web2c/synctexdir/synctex.c
+@@ -408,10 +408,10 @@
+ /*  TeXkit: per-thread for XeTeX. This context owns heap buffers (root_name,
+  *  busy_name) allocated in synctexstartinput and freed in synctexabort; as a
+  *  process-global it is shared by concurrent engines, which double-free it
+- *  (ASan: concurrent synctexabort on the same root_name). __thread gives each
++ *  (ASan: concurrent synctexabort on the same root_name). TK_TLS gives each
+  *  engine its own context. Harmless single TLS slot for single-threaded engines.  */
+ #if defined(XeTeX)
+-static __thread struct {
++static TK_TLS struct {
+ #else
+ static struct {
+ #endif
+diff --git a/texk/web2c/texmfmp.h b/texk/web2c/texmfmp.h
+--- a/texk/web2c/texmfmp.h
++++ b/texk/web2c/texmfmp.h
+@@ -124,8 +124,8 @@
+ #define kpsetexformat kpse_tex_format
+ 
+ /* Hacks for TeX that are better not to #ifdef, see lib/openclose.c.  */
+-extern __thread int tfmtemp;       /* TeXkit: per-run, __thread (see openclose.c) */
+-extern __thread int texinputtype;  /* TeXkit: per-run mainbody state, __thread (TSan-confirmed race) */
++extern TK_TLS int tfmtemp;       /* TeXkit: per-run, TK_TLS (see openclose.c) */
++extern TK_TLS int texinputtype;  /* TeXkit: per-run mainbody state, TK_TLS (TSan-confirmed race) */
+ 
+ /* pdfTeX routines also used for e-pTeX, e-upTeX, and XeTeX */
+ #if defined (pdfTeX) || defined (epTeX) || defined (eupTeX) || defined(XeTeX)
+@@ -135,7 +135,7 @@
+ /* TeXkit: per-thread for XeTeX (see texmfmp.c) so concurrent engines don't race
+  * the start-time buffer; must match the TK_TL-qualified definition. */
+ #if defined(XeTeX)
+-extern __thread char start_time_str[];
++extern TK_TLS char start_time_str[];
+ #else
+ extern char start_time_str[];
+ #endif
+@@ -180,7 +180,7 @@
+ /* TeXkit: per-thread for XeTeX (see texmfmp.c) so the concurrent openlogfile
+  * reader doesn't race maininit's writer; must match the TK_TL definition. */
+ #if defined(XeTeX)
+-extern __thread string translate_filename;
++extern TK_TLS string translate_filename;
+ #else
+ extern string translate_filename;
+ #endif
+diff --git a/texk/web2c/xetexdir/XeTeX_ext.c b/texk/web2c/xetexdir/XeTeX_ext.c
+--- a/texk/web2c/xetexdir/XeTeX_ext.c
++++ b/texk/web2c/xetexdir/XeTeX_ext.c
+@@ -137,9 +137,11 @@
+    NULL so a plain batch engine / non-hosted build uses the classic FILE* path
+    unchanged.  UGETC/UUNGETC/UREWIND dispatch on tk_buf. */
+ extern unsigned char *tk_host_slurp_input(const char *name, int filefmt, long *out_len);
++#if !defined(_MSC_VER)   /* MSVC: no weak symbols; the strong version lives in texkit_engine_io.c */
+ unsigned char *__attribute__((weak))
+ tk_host_slurp_input(const char *name, int filefmt, long *out_len)
+ { (void)name; (void)filefmt; (void)out_len; return NULL; }
++#endif
+ 
+ static int UGETC(UFILE *f) {
+     if (f->tk_buf) return (f->tk_pos < f->tk_len) ? f->tk_buf[f->tk_pos++] : EOF;
+@@ -164,12 +166,14 @@
+ extern void *tk_host_open_output(const char *name, int is_primary);
+ extern void  tk_host_out_write(void *cookie, const unsigned char *p, unsigned long n);
+ extern int   tk_host_out_close(void *cookie);
++#if !defined(_MSC_VER)   /* MSVC: strong versions in texkit_engine_io.c */
+ void *__attribute__((weak)) tk_host_open_output(const char *name, int is_primary)
+ { (void)name; (void)is_primary; return 0; }
+ void __attribute__((weak)) tk_host_out_write(void *cookie, const unsigned char *p, unsigned long n)
+ { (void)cookie; (void)p; (void)n; }
+ int __attribute__((weak)) tk_host_out_close(void *cookie)
+ { (void)cookie; return 0; }
++#endif
+ 
+ /* ---- TeXkit TEXT-output funnel: weak passthrough defaults --------------------
+    fixwrites now emits the three text channels (terminal/stdout, .log, \write
+@@ -188,6 +192,7 @@
+ extern int tk_text_fprintf (FILE *f, const char *fmt, ...);
+ extern int tk_text_open_seam (const char *name, FILE **f_ptr);
+ extern int tk_text_close_seam (FILE *f);
++#if !defined(_MSC_VER)   /* MSVC: strong versions in texkit_engine_io.c */
+ int __attribute__((weak)) tk_text_putc (int c, FILE *f)
+ { return (putc) (c, f); }
+ int __attribute__((weak)) tk_text_fputs (const char *s, FILE *f)
+@@ -198,6 +203,7 @@
+ { (void)name; (void)f_ptr; return 0; }
+ int __attribute__((weak)) tk_text_close_seam (FILE *f)
+ { (void)f; return 0; }
++#endif
+ 
+ /* TeXkit teardown (Phase 2.2/2.4): free the per-instance arrays the engine
+    xmallocarray'd into the current context, so a long-lived host that creates

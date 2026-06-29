@@ -1402,7 +1402,7 @@ index 28a66580..9290ae0c 100644
   *  IMPORTANT: We can say that the natural unit of .synctex files is SYNCTEX_UNIT_FACTOR sp.
   *  To retrieve the proper bp unit, we'll have to divide by 8.03.  To reduce
   *  rounding errors, we'll certainly have to add 0.5 for non negative integers
-- *  and ±0.5 for negative integers.  This trick is mainly to gain speed and
+- *  and ï¿½0.5 for negative integers.  This trick is mainly to gain speed and
 + *  and ï¿½0.5 for negative integers.  This trick is mainly to gain speed and
   *  size. A binary file would be more appropriate in that respect, but I guess
   *  that some clients like auctex would not like it very much.  we cannot use
@@ -1649,7 +1649,7 @@ index 8288a516..db2e26f5 100644
  
  #if defined (FATAL)
  #undef FATAL
-@@ -80,6 +81,135 @@ read_line (void)
+@@ -80,6 +81,139 @@ read_line (void)
  #include <fcntl.h>
  #endif
  
@@ -1759,6 +1759,10 @@ index 8288a516..db2e26f5 100644
 +         "#  define XETEX_THREAD_LOCAL _Thread_local\n"
 +         "# else\n#  define XETEX_THREAD_LOCAL\n# endif\n#endif\n", out);
 +  fputs ("#include <setjmp.h>\n", out);   /* for the s_jump_buf field below */
++  /* Windows <inaddr.h> (pulled in via winsock) #defines s_host as a struct
++     in_addr accessor macro, which would mangle the s_host field below into
++     "S_un.S_un_b.s_b2".  Drop it; the engine never uses BSD socket accessors. */
++  fputs ("#undef s_host\n", out);
 +  fputs ("typedef struct xetex_context {\n", out);
 +  rewind (sout); while ((ch = fgetc (sout)) != EOF) fputc (ch, out);
 +  /* TeXkit Layer-3 infrastructure fields -- referenced only by hand-written C
@@ -1785,7 +1789,7 @@ index 8288a516..db2e26f5 100644
  int
  main (int argc, string *argv)
  {
-@@ -157,27 +287,40 @@ main (int argc, string *argv)
+@@ -157,27 +291,40 @@ main (int argc, string *argv)
      FATAL1 ("Can only split mf, tex, aleph, eptex, euptex, etex, pdftex, ptex, uptex, or xetex,\n not %s", output_name);
    
    coerce_len = strlen (coerce);
@@ -1844,7 +1848,7 @@ index 8288a516..db2e26f5 100644
    xfclose (out, filename);
  
    if (do_ini) {
-@@ -189,7 +332,7 @@ main (int argc, string *argv)
+@@ -189,7 +336,7 @@ main (int argc, string *argv)
  
    sprintf (filename, "%s0.c", output_name);
    out = xfopen (filename, FOPEN_W_MODE);
@@ -1853,7 +1857,7 @@ index 8288a516..db2e26f5 100644
    fprintf (out, "#include \"%sd.h\"\n\n", output_name);
  
    do
-@@ -229,7 +372,7 @@ main (int argc, string *argv)
+@@ -229,7 +376,7 @@ main (int argc, string *argv)
  	  xfclose (out, filename);
  	  sprintf (filename, "%s%d.c", output_name, ++filenumber);
  	  out = xfopen (filename, FOPEN_W_MODE);

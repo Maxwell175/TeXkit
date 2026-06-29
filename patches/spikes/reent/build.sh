@@ -50,7 +50,14 @@ PKGINC=$(pkg-config --cflags harfbuzz freetype2 libpng graphite2 icu-uc icu-i18n
 # -DXETEX_MAC, which selects the CoreText font manager (PlatformFontRef =
 # CTFontDescriptorRef) over the fontconfig one. Omitting it both fails to compile
 # (XeTeXFontMgr.h then needs fontconfig) and would break ABI against libxetex.a.
-case "$(uname -s)" in Darwin) PLATDEF="-DXETEX_MAC" ;; *) PLATDEF="" ;; esac
+# On Windows (MinGW) xetexextra.c #includes lib/texmfmp.c, whose de-globalized
+# get_date_and_time() uses gmtime_r/localtime_r -- declared by MinGW's <time.h>
+# only under _POSIX_THREAD_SAFE_FUNCTIONS (matches scripts/build-engine.sh).
+case "$(uname -s)" in
+  Darwin)                  PLATDEF="-DXETEX_MAC" ;;
+  *MINGW*|*MSYS*|*CYGWIN*) PLATDEF="-D_POSIX_THREAD_SAFE_FUNCTIONS" ;;
+  *)                       PLATDEF="" ;;
+esac
 
 ENGINC="-I. -I$SRC -I./w2c -I$SRC/xetexdir $PKGINC $PLATDEF -DWITH_GZFILEOP \
  -I$BUILDTL/libs/teckit/include -I$BUILDTL/libs/pplib/include \

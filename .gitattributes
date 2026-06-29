@@ -1,0 +1,17 @@
+# TeXkit line-ending policy.
+#
+# The build is driven by POSIX shell scripts that `git apply` unified diffs onto
+# the (LF) vendored XeTeX engine sources. On a Windows checkout with
+# core.autocrlf=true, CRLF creeps into these build inputs and breaks the build
+# two ways:
+#   * a CRLF *.patch will NOT apply to the LF engine sources ("patch does not
+#     apply"); and
+#   * CRLF *.sh scripts fail under sh/bash ("\r: command not found").
+#
+# So normalize ALL text to LF in the repository and check it out LF on every
+# platform. C/C++/CMake sources compile fine with LF on Windows (both MSVC and
+# the MinGW gcc toolchain), so a single global rule is the robust choice.
+* text=auto eol=lf
+
+# Binary assets: never apply text or EOL normalization.
+*.png binary

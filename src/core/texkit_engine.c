@@ -261,15 +261,31 @@ static size_t bytes_to_cstr(texkit_bytes b, char *dst, size_t cap) {
  * one too redefines `struct option' on macOS. `optind' is the standard POSIX
  * extern int. */
 extern int optind;
-#include <pthread.h>
 
 /* The engine's per-instance state lives in xetex_context, so distinct engines
  * run concurrently -- EXCEPT maininit, which uses libc getopt (process-global
  * optind/optarg, not MT-safe) plus one-time discovery setup.  Serialize just
  * maininit; the heavy per-instance work (mainbody) overlaps freely.  The
  * thread-local "held" flag lets texkit_run release the lock if maininit itself
- * longjmps (a fatal before mainbody). */
-static pthread_mutex_t   g_maininit_mtx = PTHREAD_MUTEX_INITIALIZER;
+ * longjmps (a fatal before mainbody).
+ *
+ * The mutex is portable across toolchains: MSVC has no <pthread.h>, so use C11
+ * <threads.h> there (mtx_t has no static initializer, so init once via
+ * call_once); GCC/Clang keep the pthread path unchanged. */
+#if defined(_MSC_VER)
+#  include <threads.h>
+static mtx_t      g_maininit_mtx;
+static once_flag  g_maininit_once = ONCE_FLAG_INIT;
+static void       tk_maininit_mtx_init(void) { mtx_init(&g_maininit_mtx, mtx_plain); }
+#  define TK_MAININIT_LOCK()   (call_once(&g_maininit_once, tk_maininit_mtx_init), \
+                                (void)mtx_lock(&g_maininit_mtx))
+#  define TK_MAININIT_UNLOCK() ((void)mtx_unlock(&g_maininit_mtx))
+#else
+#  include <pthread.h>
+static pthread_mutex_t g_maininit_mtx = PTHREAD_MUTEX_INITIALIZER;
+#  define TK_MAININIT_LOCK()   ((void)pthread_mutex_lock(&g_maininit_mtx))
+#  define TK_MAININIT_UNLOCK() ((void)pthread_mutex_unlock(&g_maininit_mtx))
+#endif
 static _Thread_local int g_maininit_held;
 
 /* The real job: translate run options into an argv and drive the engine.
@@ -309,10 +325,10 @@ static texkit_status run_job(texkit_engine *e, const texkit_run_options *opts) {
         av[ac++] = inbuf;
     }
     av[ac] = NULL;
-    pthread_mutex_lock(&g_maininit_mtx); g_maininit_held = 1;
+    TK_MAININIT_LOCK(); g_maininit_held = 1;
     optind = 0;                                      /* fresh getopt parse */
     maininit(ac, av);                                /* serialized (getopt/kpse) */
-    g_maininit_held = 0; pthread_mutex_unlock(&g_maininit_mtx);
+    g_maininit_held = 0; TK_MAININIT_UNLOCK();
     mainbody();                                      /* concurrent; longjmps via uexit */
     return TEXKIT_OK;                                /* unreachable */
 }
@@ -353,7 +369,7 @@ texkit_run(texkit_engine *e, const texkit_run_options *opts) {
     } else {
         /* If the engine longjmp'd while still inside the serialized maininit
          * (a fatal before mainbody), release the lock we were holding. */
-        if (g_maininit_held) { g_maininit_held = 0; pthread_mutex_unlock(&g_maininit_mtx); }
+        if (g_maininit_held) { g_maininit_held = 0; TK_MAININIT_UNLOCK(); }
         st = (e->ctx.s_history >= 3) ? TEXKIT_ERR_TEX_FATAL : TEXKIT_OK;
     }
 
