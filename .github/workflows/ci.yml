@@ -1,12 +1,11 @@
 name: CI
 
-# Build TeXkit, run the test suite, and publish artifacts. Linux + macOS build
-# natively and publish:
-#   * texkit-sdk-<os>      - headers + the bundled libtexkit.a + TeXkitConfig.cmake
-#                            (everything needed for find_package(TeXkit))
+# Build TeXkit, run the test suite, and publish two artifacts per platform:
+#   * texkit-sdk-<os>      - headers + the merged static lib (libtexkit.a, or
+#                            texkit.lib on Windows) + TeXkitConfig.cmake; everything
+#                            find_package(TeXkit) needs. Windows deps are supplied
+#                            by the consumer (TEXKIT_DEPS_DIR), not bundled.
 #   * texkit-examples-<os> - the built reference host apps + sample documents
-# Windows builds the native MSVC static lib and publishes:
-#   * texkit-msvc-static   - the merged texkit.lib
 #
 # Platform support tiers:
 #   * Linux   - fully supported (reference platform); GNU ld --start-group +
@@ -201,9 +200,37 @@ jobs:
           ctest --test-dir build-msvc --output-on-failure
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-      - name: Upload MSVC static lib artifact
+      - name: Stage SDK + examples, verify the downstream consumer (find_package)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cmake --install build-msvc --component sdk      --prefix dist/sdk
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --install build-msvc --component examples --prefix dist/examples
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # Consume the SDK as a third party would: find_package(TeXkit), with the
+          # engine's static deps supplied from an arbitrary directory (here vcpkg's,
+          # but TEXKIT_DEPS_DIR / TEXKIT_DEP_LIBS accept any source).
+          cmake -S tests/consumer -B build-consumer -G Ninja `
+            -DCMAKE_PREFIX_PATH="$PWD/dist/sdk" `
+            -DTEXKIT_DEPS_DIR=C:/vcpkg/installed/x64-windows-static/lib `
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build-consumer
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --test-dir build-consumer --output-on-failure
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Upload SDK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: texkit-msvc-static
-          path: build-msvc/texkit.lib
+          name: texkit-sdk-windows
+          path: dist/sdk
+          if-no-files-found: error
+
+      - name: Upload examples artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: texkit-examples-windows
+          path: dist/examples
           if-no-files-found: error

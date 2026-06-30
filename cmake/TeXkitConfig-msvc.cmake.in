@@ -1,0 +1,61 @@
+@PACKAGE_INIT@
+# TeXkitConfig.cmake - find_package(TeXkit) for the native MSVC static SDK.
+#
+#   find_package(TeXkit REQUIRED)
+#   add_executable(app main.c)
+#   target_link_libraries(app PRIVATE TeXkit::core)    # or TeXkit::std
+#
+# lib/texkit.lib is the merged engine (core + std + xetex + kpathsea + teckit +
+# pplib). Like the Linux/macOS SDK -- which finds the system libs rather than
+# shipping them -- the Windows SDK does NOT bundle the third-party static deps the
+# engine pulls in. Supply them from ANY source (vcpkg, Conan, a hand build, ...);
+# they just have to be the /MT static builds of:
+#
+#     HarfBuzz (+ harfbuzz-icu), ICU (uc + data), FreeType, Graphite2,
+#     fontconfig, libpng, zlib, brotli (dec + common), bzip2, expat
+#
+# Point the config at them with EITHER of (set before find_package(TeXkit)):
+#   * TEXKIT_DEP_LIBS  - an explicit list of the static libraries to link, or
+#   * TEXKIT_DEPS_DIR  - a directory whose *.lib are all linked (globbed).
+# e.g.  -DTEXKIT_DEPS_DIR=C:/vcpkg/installed/x64-windows-static/lib
+#       -DTEXKIT_DEP_LIBS="C:/deps/harfbuzz.lib;C:/deps/icuuc.lib;..."
+#
+# The deps use the static CRT, so build the consumer /MT:
+#   set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+set(_tk_lib "${PACKAGE_PREFIX_DIR}/lib/texkit.lib")
+if(NOT EXISTS "${_tk_lib}")
+  set(TeXkit_FOUND FALSE)
+  set(TeXkit_NOT_FOUND_MESSAGE "TeXkit: ${_tk_lib} is missing from the SDK.")
+  return()
+endif()
+
+# Resolve the third-party deps from whatever the consumer pointed us at.
+set(_tk_deps "")
+if(TEXKIT_DEP_LIBS)
+  set(_tk_deps ${TEXKIT_DEP_LIBS})
+elseif(TEXKIT_DEPS_DIR AND EXISTS "${TEXKIT_DEPS_DIR}")
+  file(GLOB _tk_deps "${TEXKIT_DEPS_DIR}/*.lib")
+endif()
+if(NOT _tk_deps)
+  message(WARNING
+    "TeXkit: no third-party deps provided. Set TEXKIT_DEP_LIBS (an explicit list) "
+    "or TEXKIT_DEPS_DIR (a directory of .lib) to /MT static builds of HarfBuzz, "
+    "ICU, FreeType, Graphite2, fontconfig, libpng, zlib, brotli, bzip2, expat "
+    "(any source -- not necessarily vcpkg).")
+endif()
+set(_tk_sys ws2_32 advapi32 user32 gdi32 ole32 oleaut32 shell32 shlwapi normaliz version)
+
+foreach(_c core std)
+  if(NOT TARGET TeXkit::${_c})
+    add_library(TeXkit::${_c} STATIC IMPORTED)
+    set_target_properties(TeXkit::${_c} PROPERTIES
+      IMPORTED_LOCATION "${_tk_lib}"
+      INTERFACE_INCLUDE_DIRECTORIES "${PACKAGE_PREFIX_DIR}/include"
+      INTERFACE_COMPILE_DEFINITIONS "TEXKIT_STATIC"
+      INTERFACE_LINK_LIBRARIES "${_tk_deps};${_tk_sys}"
+      INTERFACE_LINK_OPTIONS "/FORCE:MULTIPLE")
+  endif()
+endforeach()
+
+check_required_components(TeXkit)

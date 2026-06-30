@@ -168,3 +168,65 @@ target_link_libraries(consumer PRIVATE "${MERGED}" ${TK_DEP_LIBS})
 target_link_options(consumer PRIVATE /FORCE:MULTIPLE /IGNORE:4006 /IGNORE:4088)
 add_test(NAME consumer COMMAND consumer)
 set_tests_properties(consumer PROPERTIES TIMEOUT 120)
+
+# ============================================================================
+# SDK + reference examples - parity with the Linux/macOS CI artifacts:
+#   * sdk      - headers + texkit.lib + the bundled static deps + the
+#                find_package(TeXkit) config + README (self-contained).
+#   * examples - the built reference host apps + sample documents.
+# ============================================================================
+include(CMakePackageConfigHelpers)
+
+# ---- reference example apps (the dependency-light ones) ----------------------
+# example_draw uses the C++ facade (TeXkit::core); example_inmemory / _lambda use
+# the std seam factories. All three are inside the merged texkit.lib. The qt
+# (Qt6) and host (libcurl) examples need heavy deps and are not built here -- the
+# same self-skip behaviour they have on a host without those deps.
+set(TK_EXAMPLES "")
+foreach(_pair "example_draw=cpp" "example_inmemory=c" "example_lambda=cpp")
+  string(REPLACE "=" ";" _pp "${_pair}")
+  list(GET _pp 0 _exe)
+  list(GET _pp 1 _ext)
+  set(_src "${TK_ROOT}/examples/${_exe}.${_ext}")
+  if(EXISTS "${_src}")
+    add_executable(${_exe} "${_src}")
+    target_include_directories(${_exe} PRIVATE "${TK_ROOT}/include")
+    target_compile_definitions(${_exe} PRIVATE TEXKIT_STATIC)
+    add_dependencies(${_exe} texkit-msvc)
+    target_link_libraries(${_exe} PRIVATE "${MERGED}" ${TK_DEP_LIBS})
+    target_link_options(${_exe} PRIVATE /FORCE:MULTIPLE /IGNORE:4006 /IGNORE:4088)
+    list(APPEND TK_EXAMPLES ${_exe})
+  endif()
+endforeach()
+
+# ---- sdk component -----------------------------------------------------------
+install(DIRECTORY "${TK_ROOT}/include/texkit" DESTINATION include COMPONENT sdk
+        FILES_MATCHING PATTERN "*.h" PATTERN "*.hpp")
+install(FILES "${MERGED}" DESTINATION lib COMPONENT sdk)          # merged engine
+# The third-party static deps are NOT bundled (parity with the Linux/macOS SDK);
+# the consumer supplies them via TEXKIT_DEPS_DIR / TEXKIT_DEP_LIBS -- see the
+# generated TeXkitConfig.cmake.
+configure_package_config_file(
+  "${TK_ROOT}/cmake/TeXkitConfig-msvc.cmake.in"
+  "${CMAKE_BINARY_DIR}/TeXkitConfig.cmake"
+  INSTALL_DESTINATION lib/cmake/TeXkit
+  NO_SET_AND_CHECK_MACRO)
+write_basic_package_version_file(
+  "${CMAKE_BINARY_DIR}/TeXkitConfigVersion.cmake"
+  VERSION 0.1.0 COMPATIBILITY SameMajorVersion)
+install(FILES
+    "${CMAKE_BINARY_DIR}/TeXkitConfig.cmake"
+    "${CMAKE_BINARY_DIR}/TeXkitConfigVersion.cmake"
+  DESTINATION lib/cmake/TeXkit COMPONENT sdk)
+install(FILES "${TK_ROOT}/docs/USING_TEXKIT_SDK.md" DESTINATION . COMPONENT sdk RENAME README.md)
+
+# ---- examples component ------------------------------------------------------
+if(TK_EXAMPLES)
+  install(TARGETS ${TK_EXAMPLES} RUNTIME DESTINATION bin COMPONENT examples)
+endif()
+if(EXISTS "${TK_ROOT}/samples")
+  install(DIRECTORY "${TK_ROOT}/samples/" DESTINATION share/texkit/samples
+          COMPONENT examples FILES_MATCHING PATTERN "*.tex")
+endif()
+install(FILES "${TK_ROOT}/examples/qt/README.md" DESTINATION share/texkit
+        COMPONENT examples RENAME EXAMPLES.md)
